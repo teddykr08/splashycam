@@ -8,7 +8,7 @@
  *   STORE_OPEN=true                   shows the buy flow (anything else: reservations)
  *   SHOPIFY_VARIANT_SHIP_TO_ME=<id>   numeric variant id of "Ship to me" (required)
  *   SHOPIFY_PRODUCT_HANDLE=<handle>   product handle, for the sold-out check
- *   SHOPIFY_STORE_DOMAIN=<domain>     optional, default splashy-cam.myshopify.com
+ *   SHOPIFY_STORE_DOMAIN=<domain>     optional, default nki1un-ai.myshopify.com
  *   BOXES_LIVE=true                   brings School box back (flags.ts); then
  *   SHOPIFY_VARIANT_SCHOOL_BOX=<id>   is required too
  */
@@ -17,7 +17,7 @@ import { HOST_ATTRIBUTE } from "./variants";
 
 export const MAX_QUANTITY = 10;
 export const FIRST_DROP_UNITS = 13;
-export const DEFAULT_STORE_DOMAIN = "splashy-cam.myshopify.com";
+export const DEFAULT_STORE_DOMAIN = "nki1un-ai.myshopify.com";
 
 export interface HostForLink {
   code: string;

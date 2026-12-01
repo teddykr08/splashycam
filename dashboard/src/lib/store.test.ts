@@ -43,7 +43,7 @@ describe("store", () => {
     expect(readStoreConfig({ ...ENV, SHOPIFY_VARIANT_SHIP_TO_ME: "" }, false)).toBeNull();
     expect(readStoreConfig({ ...ENV, SHOPIFY_VARIANT_SHIP_TO_ME: "gid://shopify/ProductVariant/1" }, false)).toBeNull();
     expect(readStoreConfig({ ...ENV, SHOPIFY_VARIANT_SCHOOL_BOX: "111" }, false)).toEqual({
-      domain: "splashy-cam.myshopify.com",
+      domain: "nki1un-ai.myshopify.com",
       variants: { alone: "222" },
       productHandle: "splashy-cam",
     });
@@ -57,9 +57,9 @@ describe("store", () => {
   it("cart permalink: Ship to me variant, quantity, host attribute", () => {
     const config = readStoreConfig(ENV, false)!;
     const url = new URL(cartPermalink(config, "alone", 3, "LINCOLN-7KX"));
-    expect(url.origin + url.pathname).toBe("https://splashy-cam.myshopify.com/cart/222:3");
+    expect(url.origin + url.pathname).toBe("https://nki1un-ai.myshopify.com/cart/222:3");
     expect(url.searchParams.get("attributes[host]")).toBe("LINCOLN-7KX");
-    expect(cartPermalink(config, "alone", 1, null)).toBe("https://splashy-cam.myshopify.com/cart/222:1");
+    expect(cartPermalink(config, "alone", 1, null)).toBe("https://nki1un-ai.myshopify.com/cart/222:1");
     expect(() => cartPermalink(config, "box", 1, null)).toThrow();
   });
 
@@ -74,7 +74,7 @@ describe("store", () => {
   });
 
   it("product JSON url needs a handle", () => {
-    expect(productJsonUrl(readStoreConfig(ENV, false)!)).toBe("https://splashy-cam.myshopify.com/products/splashy-cam.js");
+    expect(productJsonUrl(readStoreConfig(ENV, false)!)).toBe("https://nki1un-ai.myshopify.com/products/splashy-cam.js");
     expect(productJsonUrl(readStoreConfig({ ...ENV, SHOPIFY_PRODUCT_HANDLE: "" }, false)!)).toBeNull();
     expect(productJsonUrl(readStoreConfig({ ...ENV, SHOPIFY_PRODUCT_HANDLE: "../admin" }, false)!)).toBeNull();
   });
