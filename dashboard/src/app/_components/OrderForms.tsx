@@ -38,11 +38,11 @@ function DeliveryChoice({
 }) {
   if (options.length === 1) {
     const only = options[0];
-    return (
-      <p className="sc-hint sc-delivery__only">
-        {`${VARIANT_TITLES[only]}: ${HINTS[only]}.`}
-        {prices && <strong className="sc-delivery__price">{prices[only]}</strong>}
-      </p>
+    // Buy flow: "Ship to me · $18.99 · free shipping". Reservations: no price.
+    return prices ? (
+      <p className="sc-delivery__only sc-delivery__only--priced">{`${VARIANT_TITLES[only]} · ${prices[only]}`}</p>
+    ) : (
+      <p className="sc-hint sc-delivery__only">{`${VARIANT_TITLES[only]}: ${HINTS[only]}.`}</p>
     );
   }
   return (
@@ -126,7 +126,7 @@ export function ReserveForm({ visit }: { visit: Visit }) {
 const checkoutInitial: CheckoutState = { status: "idle" };
 
 /** The buy flow (only when STORE_OPEN): delivery + quantity → Shopify checkout. */
-export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delivery, string> }) {
+export function BuyForm({ visit, prices, firstDrop }: { visit: Visit; prices: Record<Delivery, string>; firstDrop: number }) {
   const [state, action, pending] = useActionState(startCheckout, checkoutInitial);
 
   return (
@@ -141,6 +141,7 @@ export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delive
           {state.message}
         </p>
       )}
+      <p className="sc-drop">only {firstDrop} in the first drop</p>
       <button className="sc-btn sc-btn--wide" type="submit" disabled={pending}>
         {pending ? "One sec…" : "Checkout"}
       </button>

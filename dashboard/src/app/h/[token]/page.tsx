@@ -6,6 +6,7 @@ import { CopyLink } from "../_components/CopyLink";
 import { HandoffForm } from "../_components/HandoffForm";
 import { Logo } from "../../_components/Site";
 import { dollars } from "@/lib/host-dashboard";
+import { boxesLive } from "@/lib/flags";
 import { loadHostDashboard } from "@/lib/host-data";
 import { SHOP_TIME_ZONE } from "@/lib/rules";
 
@@ -50,6 +51,7 @@ async function Dashboard({
   const { host, dashboard, reservations } = data;
   const shareUrl = `${SITE}/?host=${encodeURIComponent(host.code)}`;
   const box = dashboard.openBox;
+  const live = boxesLive(); // School boxes hidden for launch
 
   return (
     <>
@@ -98,12 +100,12 @@ async function Dashboard({
       </section>
       {dashboard.pendingCents > 0 && (
         <p className="sc-hint sc-hostdash__pending">
-          + {dollars(dashboard.pendingCents)} more once those orders are handed
-          off.
+          + {dollars(dashboard.pendingCents)} more once those orders are{" "}
+          {live ? "handed off" : "delivered"}.
         </p>
       )}
 
-      {host.boxes_enabled ? (
+      {!live ? null : host.boxes_enabled ? (
         <section
           className="sc-card sc-hostdash__card"
           aria-labelledby="box-title"

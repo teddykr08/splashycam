@@ -2,8 +2,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Clip, Footer, Logo } from "./_components/Site";
 import { BuyForm, ReserveForm, type Visit } from "./_components/OrderForms";
+import { boxesLive } from "@/lib/flags";
 import { findHostByCode } from "@/lib/host-data";
-import { deliveryOptions, priceLines, readStoreConfig } from "@/lib/store";
+import { checkSoldOut } from "@/lib/inventory";
+import { deliveryOptions, FIRST_DROP_UNITS, priceLines, readStoreConfig } from "@/lib/store";
 
 const POINTS = ["clips onto your water gun in seconds", "both hands free, phone stays steady", "proof nobody can argue with"];
 
@@ -54,13 +56,24 @@ async function GetYours({ searchParams }: { searchParams: PageProps<"/">["search
     // The page still works without the host: Ship to me only, school typed in.
     console.error("[/ host lookup]", error);
   }
-  const visit: Visit = { hostCode: host?.code ?? null, school: host?.school ?? null, options: deliveryOptions(host) };
+  const live = boxesLive();
+  const visit: Visit = { hostCode: host?.code ?? null, school: host?.school ?? null, options: deliveryOptions(host, live) };
 
-  if (readStoreConfig(process.env)) {
+  const store = readStoreConfig(process.env, live);
+  if (store && (await checkSoldOut(store))) {
+    // Sold out: the reservation form doubles as the waitlist.
+    return (
+      <>
+        <h2 className="sc-when sc-when--soldout">sold out, join the waitlist</h2>
+        <ReserveForm visit={visit} />
+      </>
+    );
+  }
+  if (store) {
     return (
       <>
         <h2 className="sc-when">Get yours.</h2>
-        <BuyForm visit={visit} prices={priceLines()} />
+        <BuyForm visit={visit} prices={priceLines()} firstDrop={FIRST_DROP_UNITS} />
       </>
     );
   }

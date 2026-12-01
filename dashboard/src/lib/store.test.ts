@@ -1,32 +1,82 @@
 import { describe, expect, it } from "vitest";
-import { cartPermalink, deliveryOptions, parseQuantity, priceLines, priceText, readStoreConfig } from "./store";
+import { boxesLive } from "./flags";
+import {
+  cartPermalink,
+  deliveryOptions,
+  isSoldOut,
+  parseQuantity,
+  priceLines,
+  priceText,
+  productJsonUrl,
+  readStoreConfig,
+} from "./store";
 import { parseHostCode } from "./variants";
 
-const ENV = { STORE_OPEN: "true", SHOPIFY_VARIANT_SCHOOL_BOX: "111", SHOPIFY_VARIANT_SHIP_TO_ME: "222" };
+const ENV = { STORE_OPEN: "true", SHOPIFY_VARIANT_SHIP_TO_ME: "222", SHOPIFY_PRODUCT_HANDLE: "splashy-cam" };
+
+describe("boxes flag", () => {
+  it("off unless BOXES_LIVE is exactly true", () => {
+    expect(boxesLive({})).toBe(false);
+    expect(boxesLive({ BOXES_LIVE: "false" })).toBe(false);
+    expect(boxesLive({ BOXES_LIVE: "1" })).toBe(false);
+    expect(boxesLive({ BOXES_LIVE: " TRUE " })).toBe(true);
+  });
+});
 
 describe("store", () => {
-  it("School box only through a host link whose boxes are on", () => {
-    expect(deliveryOptions(null)).toEqual(["alone"]);
-    expect(deliveryOptions({ boxes_enabled: true })).toEqual(["box", "alone"]);
-    expect(deliveryOptions({ boxes_enabled: false })).toEqual(["alone"]);
+  it("boxes off: Ship to me only, whatever the host's boxes setting", () => {
+    expect(deliveryOptions(null, false)).toEqual(["alone"]);
+    expect(deliveryOptions({ boxes_enabled: true }, false)).toEqual(["alone"]);
+    expect(deliveryOptions({ boxes_enabled: false }, false)).toEqual(["alone"]);
   });
 
-  it("STORE_OPEN must be exactly on, with both variant ids", () => {
-    expect(readStoreConfig({})).toBeNull();
-    expect(readStoreConfig({ ...ENV, STORE_OPEN: "false" })).toBeNull();
-    expect(readStoreConfig({ ...ENV, STORE_OPEN: "1" })).toBeNull();
-    expect(readStoreConfig({ ...ENV, SHOPIFY_VARIANT_SHIP_TO_ME: "" })).toBeNull();
-    expect(readStoreConfig({ ...ENV, SHOPIFY_VARIANT_SCHOOL_BOX: "gid://shopify/ProductVariant/1" })).toBeNull();
-    expect(readStoreConfig(ENV)).toEqual({ domain: "splashy-cam.myshopify.com", variants: { box: "111", alone: "222" } });
-    expect(readStoreConfig({ ...ENV, STORE_OPEN: " TRUE ", SHOPIFY_STORE_DOMAIN: "shop.example.com" })?.domain).toBe("shop.example.com");
+  it("boxes live: School box only through a host link whose boxes are on", () => {
+    expect(deliveryOptions(null, true)).toEqual(["alone"]);
+    expect(deliveryOptions({ boxes_enabled: true }, true)).toEqual(["box", "alone"]);
+    expect(deliveryOptions({ boxes_enabled: false }, true)).toEqual(["alone"]);
   });
 
-  it("cart permalink carries variant, quantity and the host attribute", () => {
-    const config = readStoreConfig(ENV)!;
-    const box = new URL(cartPermalink(config, "box", 3, "LINCOLN-7KX"));
-    expect(box.origin + box.pathname).toBe("https://splashy-cam.myshopify.com/cart/111:3");
-    expect(box.searchParams.get("attributes[host]")).toBe("LINCOLN-7KX");
+  it("boxes off: only the Ship to me variant is needed or used", () => {
+    expect(readStoreConfig({}, false)).toBeNull();
+    expect(readStoreConfig({ ...ENV, STORE_OPEN: "false" }, false)).toBeNull();
+    expect(readStoreConfig({ ...ENV, STORE_OPEN: "1" }, false)).toBeNull();
+    expect(readStoreConfig({ ...ENV, SHOPIFY_VARIANT_SHIP_TO_ME: "" }, false)).toBeNull();
+    expect(readStoreConfig({ ...ENV, SHOPIFY_VARIANT_SHIP_TO_ME: "gid://shopify/ProductVariant/1" }, false)).toBeNull();
+    expect(readStoreConfig({ ...ENV, SHOPIFY_VARIANT_SCHOOL_BOX: "111" }, false)).toEqual({
+      domain: "splashy-cam.myshopify.com",
+      variants: { alone: "222" },
+      productHandle: "splashy-cam",
+    });
+  });
+
+  it("boxes live: the School box variant is required too", () => {
+    expect(readStoreConfig(ENV, true)).toBeNull();
+    expect(readStoreConfig({ ...ENV, SHOPIFY_VARIANT_SCHOOL_BOX: "111" }, true)?.variants).toEqual({ alone: "222", box: "111" });
+  });
+
+  it("cart permalink: Ship to me variant, quantity, host attribute", () => {
+    const config = readStoreConfig(ENV, false)!;
+    const url = new URL(cartPermalink(config, "alone", 3, "LINCOLN-7KX"));
+    expect(url.origin + url.pathname).toBe("https://splashy-cam.myshopify.com/cart/222:3");
+    expect(url.searchParams.get("attributes[host]")).toBe("LINCOLN-7KX");
     expect(cartPermalink(config, "alone", 1, null)).toBe("https://splashy-cam.myshopify.com/cart/222:1");
+    expect(() => cartPermalink(config, "box", 1, null)).toThrow();
+  });
+
+  it("sold out only when Shopify says the Ship to me variant isn't available", () => {
+    const json = (available: unknown) => ({ variants: [{ id: 111, available: true }, { id: 222, available }] });
+    expect(isSoldOut(json(false), "222")).toBe(true);
+    expect(isSoldOut(json(true), "222")).toBe(false);
+    expect(isSoldOut(json(undefined), "222")).toBe(false);
+    expect(isSoldOut({ variants: [{ id: 111, available: false }] }, "222")).toBe(false);
+    expect(isSoldOut("<html>password</html>", "222")).toBe(false);
+    expect(isSoldOut(null, "222")).toBe(false);
+  });
+
+  it("product JSON url needs a handle", () => {
+    expect(productJsonUrl(readStoreConfig(ENV, false)!)).toBe("https://splashy-cam.myshopify.com/products/splashy-cam.js");
+    expect(productJsonUrl(readStoreConfig({ ...ENV, SHOPIFY_PRODUCT_HANDLE: "" }, false)!)).toBeNull();
+    expect(productJsonUrl(readStoreConfig({ ...ENV, SHOPIFY_PRODUCT_HANDLE: "../admin" }, false)!)).toBeNull();
   });
 
   it("quantity is a whole number from 1 to 10", () => {
@@ -43,8 +93,8 @@ describe("store", () => {
     expect(parseHostCode(undefined)).toBeNull();
   });
 
-  it("prices: School box $15 with the $4 saving, Ship to me $19", () => {
-    expect(priceLines()).toEqual({ box: "$15 · save $4 by ordering through your school", alone: "$19" });
-    expect(priceText(1950)).toBe("$19.50");
+  it("prices: Ship to me $18.99 with free shipping", () => {
+    expect(priceLines().alone).toBe("$18.99 · free shipping");
+    expect(priceText(1500)).toBe("$15");
   });
 });

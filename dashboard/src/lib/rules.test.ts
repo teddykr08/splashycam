@@ -19,11 +19,11 @@ import {
 const d = (iso: string) => new Date(iso);
 
 describe("prices", () => {
-  it("School box $15 and Ship to me $19 per unit, quantity × unit price", () => {
+  it("School box $15 and Ship to me $18.99 per unit, quantity × unit price", () => {
     expect(orderPriceCents(1, "box")).toBe(1500);
-    expect(orderPriceCents(1, "alone")).toBe(1900);
+    expect(orderPriceCents(1, "alone")).toBe(1899);
     expect(orderPriceCents(4, "box")).toBe(6000);
-    expect(orderPriceCents(3, "alone")).toBe(5700);
+    expect(orderPriceCents(3, "alone")).toBe(5697);
   });
 
   it("rejects 0 or fractional quantities", () => {
@@ -48,6 +48,12 @@ describe("incoming orders", () => {
 
   it("ship-to-me orders ship alone", () => {
     expect(classifyOrder("alone", true)).toEqual({ shipping: "alone", flag: null });
+  });
+
+  it("boxes not live: any School box order ships alone, flagged; Ship to me untouched", () => {
+    expect(classifyOrder("box", true, true, false)).toEqual({ shipping: "alone", flag: "boxes_not_live" });
+    expect(classifyOrder("box", false, true, false)).toEqual({ shipping: "alone", flag: "boxes_not_live" });
+    expect(classifyOrder("alone", true, true, false)).toEqual({ shipping: "alone", flag: null });
   });
 });
 

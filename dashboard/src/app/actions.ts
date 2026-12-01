@@ -5,6 +5,8 @@
  * with the service-role client; the browser never talks to Supabase directly.
  */
 import { redirect } from "next/navigation";
+import { boxesLive } from "@/lib/flags";
+import { checkSoldOut } from "@/lib/inventory";
 import { findHostByCode } from "@/lib/host-data";
 import {
   isBot,
@@ -68,7 +70,7 @@ export async function reserve(_prev: ReserveState, fd: FormData): Promise<Reserv
 
   try {
     const host = await findHostByCode(fd.get("host"));
-    const parsed = parseReservation(fd, { hostSchool: host?.school ?? null, options: deliveryOptions(host) });
+    const parsed = parseReservation(fd, { hostSchool: host?.school ?? null, options: deliveryOptions(host, boxesLive()) });
     if (!parsed.ok) return { status: "error", message: "Check the highlighted fields.", errors: parsed.errors, values };
 
     const db = createAdminClient();
@@ -97,8 +99,10 @@ export type CheckoutState = { status: "idle" } | { status: "error"; message: str
 
 /** The buy flow: validate, then send them to Shopify checkout via a cart permalink. */
 export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise<CheckoutState> {
-  const config = readStoreConfig(process.env);
+  const live = boxesLive();
+  const config = readStoreConfig(process.env, live);
   if (!config) return { status: "error", message: "The store isn't open yet." };
+  if (await checkSoldOut(config)) return { status: "error", message: "Sold out. Refresh the page to join the waitlist." };
 
   const quantity = parseQuantity(fd.get("quantity"));
   if (!quantity) return { status: "error", message: `Pick a quantity from 1 to ${MAX_QUANTITY}.` };
@@ -110,7 +114,7 @@ export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise
     console.error("[checkout]", error);
     return { status: "error", message: "Something went wrong. Try again in a minute." };
   }
-  const options = deliveryOptions(host);
+  const options = deliveryOptions(host, live);
   const picked = String(fd.get("delivery") ?? "") as Delivery;
   const delivery = options.length === 1 ? options[0] : options.includes(picked) ? picked : null;
   if (!delivery) return { status: "error", message: "Pick School box or Ship to me." };

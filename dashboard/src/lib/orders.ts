@@ -3,6 +3,7 @@
  * Shopify can deliver the same webhook more than once.
  */
 import { randomInt } from "node:crypto";
+import { boxesLive } from "./flags";
 import { BOX_FULL_AT, classifyOrder, generatePickupCode, hostCutCents, orderPriceCents } from "./rules";
 import type { ParsedOrder } from "./shopify";
 import type { Json } from "./database.types";
@@ -40,7 +41,7 @@ export async function recordOrder(db: Db, parsed: ParsedOrder): Promise<RecordRe
     else flags.push("unknown_host_code");
   }
 
-  const classified = classifyOrder(parsed.delivery, hostId !== null, hostBoxesEnabled);
+  const classified = classifyOrder(parsed.delivery, hostId !== null, hostBoxesEnabled, boxesLive());
   const shipping = classified.shipping;
   if (classified.flag) flags.push(classified.flag);
 

@@ -407,6 +407,27 @@ body {
   font-size: 1.05rem;
 }
 
+.sc-delivery__only--priced {
+  padding: 14px 16px;
+  border: var(--sc-outline) solid var(--sc-ink);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--sc-orange) 18%, #fff);
+  font-family: var(--sc-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.sc-drop {
+  margin: 0;
+  font-weight: 800;
+  text-align: center;
+}
+
+.sc-when--soldout {
+  font-size: clamp(1.75rem, 7.5vw, 2.75rem);
+}
+
 .sc-points {
   display: grid;
   gap: 8px;

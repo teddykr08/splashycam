@@ -7,7 +7,8 @@
  *
  * How it works (2026-11-22 rules):
  * - Two Shopify variants, one option "Delivery": "School box" $15/unit and
- *   "Ship to me" $19/unit. Quantity is the number of units; no pack discounts.
+ *   "Ship to me" $18.99/unit (free shipping). Quantity is the number of units;
+ *   no pack discounts. School boxes are off for launch (flags.boxesLive).
  * - Host cut: $3.50 per box unit, $2.00 per solo unit, only on orders with a host.
  *   It's owed only once the unit counts as delivered (see unitStatus).
  * - Boxes: before the game, one box collects everything and ships 7 days before
@@ -20,7 +21,7 @@
 
 // ---------------------------------------------------------------- prices
 
-export const UNIT_PRICE_CENTS = { box: 1500, alone: 1900 } as const;
+export const UNIT_PRICE_CENTS = { box: 1500, alone: 1899 } as const;
 export const HOST_CUT_CENTS = { box: 350, alone: 200 } as const;
 
 /** What the buyer picked (the variant). */
@@ -45,7 +46,9 @@ export function classifyOrder(
   delivery: Delivery,
   hasHost: boolean,
   hostBoxesEnabled = true,
+  boxesLive = true,
 ): { shipping: Shipping; flag: string | null } {
+  if (delivery === "box" && !boxesLive) return { shipping: "alone", flag: "boxes_not_live" };
   if (delivery === "box" && !hasHost) return { shipping: "alone", flag: "box_without_host" };
   if (delivery === "box" && !hostBoxesEnabled) return { shipping: "alone", flag: "box_host_no_boxes" };
   return { shipping: delivery, flag: null };
