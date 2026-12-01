@@ -1,43 +1,83 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Clip, Footer, Logo } from "./_components/Site";
-import { BuyForm, ReserveForm, type Visit } from "./_components/OrderForms";
-import { boxesLive } from "@/lib/flags";
-import { findHostByCode } from "@/lib/host-data";
-import { checkSoldOut } from "@/lib/inventory";
-import { deliveryOptions, FIRST_DROP_UNITS, priceLines, readStoreConfig } from "@/lib/store";
+import { Clip, clipSrc, Footer, Logo, spin360 } from "./_components/Site";
+import { LazyClip } from "./_components/LazyClip";
+import { ReserveForm } from "./_components/OrderForms";
+import { Reveal } from "./_components/Reveal";
+import { Spin360 } from "./_components/Spin360";
+import { StickyBuy } from "./_components/StickyBuy";
+import { buyHref, priceLines } from "@/lib/store";
+import { firstParam, getStorefront } from "@/lib/storefront";
 
-const POINTS = ["clips onto your water gun in seconds", "both hands free, phone stays steady", "proof nobody can argue with"];
+const BENEFITS: { title: string; text: string }[] = [
+  { title: "clips onto any water gun", text: "pistols, soakers, the big ones. snaps on in seconds." },
+  { title: "never miss filming a kill", text: "your phone's already rolling before they see you." },
+  { title: "films from the gun's pov", text: "every shot, straight down the barrel." },
+  { title: "made for senior assassin", text: "proof nobody can argue with." },
+  { title: "free shipping", text: "straight to your door, nothing extra at checkout." },
+];
 
-// "/" is the whole store: one product, one buy flow. Affiliates have their own page at /hosts.
-// Until STORE_OPEN is on, the buy flow is hidden and a free reservation form shows instead.
-// Prices show only inside the buy flow (store open). Cuts and payouts never show here.
+type SearchParams = PageProps<"/">["searchParams"];
+
+// "/" is the whole store: one product. "Buy now" opens /buy (quantity + checkout).
+// Sold out: the reservation form is the waitlist. Store closed (STORE_OPEN off):
+// free reservations, and no prices anywhere. Affiliates have their own page at /hosts.
 export default function ProductPage({ searchParams }: PageProps<"/">) {
+  const spin = spin360("auto");
+  const clip = clipSrc();
   return (
     <>
       <Link href="/hosts" className="sc-topbar">
         Run your school&apos;s game? <strong>Become an affiliate</strong> <span aria-hidden="true">→</span>
       </Link>
       <main>
-        <section className="sc-section sc-hero">
-          <div className="sc-wrap sc-stack">
-            <Logo />
-
-            <h1 className="sc-title sc-pitch">A phone mount for any water gun. Film your kills hands free.</h1>
-
-            <Clip />
-
-            <ul className="sc-points">
-              {POINTS.map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ul>
-
-            <div className="sc-signup" id="get-yours">
-              <Suspense fallback={<div className="sc-order-placeholder" aria-busy="true" />}>
-                <GetYours searchParams={searchParams} />
+        <section className="sc-section sc-hero sc-hero--sell">
+          <div className="sc-heroGrid">
+            <div className="sc-heroGrid__logo">
+              <Logo />
+            </div>
+            <h1 className="sc-title sc-pitch sc-heroGrid__pitch">A phone mount for any water gun. Film your kills hands free.</h1>
+            <div className="sc-heroGrid__visual">
+              {spin ? (
+                <Spin360 src={spin.src} poster={spin.poster} title="Splashy Cam, spinning 360°" priority />
+              ) : (
+                <Clip />
+              )}
+            </div>
+            <div className="sc-signup sc-heroGrid__cta" id="get-yours">
+              <Suspense fallback={<div className="sc-buy sc-buy--loading" aria-busy="true" />}>
+                <TopCta searchParams={searchParams} />
               </Suspense>
             </div>
+          </div>
+        </section>
+
+        <section className="sc-section sc-benefits" aria-label="Why Splashy Cam">
+          <Reveal className="sc-wrap sc-benefits__list">
+            {BENEFITS.map((b, i) => (
+              <div key={b.title} className="sc-card sc-benefit" data-reveal="" style={{ "--i": i } as React.CSSProperties}>
+                <h2 className="sc-benefit__title">{b.title}</h2>
+                <p className="sc-benefit__text">{b.text}</p>
+              </div>
+            ))}
+          </Reveal>
+        </section>
+
+        {spin && clip && (
+          <section className="sc-section sc-action" aria-label="See it in action">
+            <div className="sc-wrap sc-stack">
+              <h2 className="sc-when">see it in action</h2>
+              <LazyClip src={clip} />
+            </div>
+          </section>
+        )}
+
+        <section className="sc-section sc-final">
+          <div className="sc-wrap sc-stack">
+            <h2 className="sc-when">your next kill, on camera.</h2>
+            <Suspense fallback={<div className="sc-buy sc-buy--loading" aria-busy="true" />}>
+              <BottomCta searchParams={searchParams} />
+            </Suspense>
           </div>
         </section>
       </main>
@@ -46,34 +86,36 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
   );
 }
 
-/** Reads ?host= (and the host's school and boxes setting) per request. */
-async function GetYours({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
-  const { host: code } = await searchParams;
-  let host = null;
-  try {
-    host = await findHostByCode(code);
-  } catch (error) {
-    // The page still works without the host: Ship to me only, school typed in.
-    console.error("[/ host lookup]", error);
-  }
-  const live = boxesLive();
-  const visit: Visit = { hostCode: host?.code ?? null, school: host?.school ?? null, options: deliveryOptions(host, live) };
+/** The big orange button with the price next to it. */
+function BuyNow({ href, id }: { href: string; id: string }) {
+  return (
+    <div className="sc-buy" id={id}>
+      <Link href={href} className="sc-btn sc-buynow">
+        Buy now
+      </Link>
+      <p className="sc-buy__price">{priceLines().alone}</p>
+    </div>
+  );
+}
 
-  const store = readStoreConfig(process.env, live);
-  if (store && (await checkSoldOut(store))) {
+/** Reads ?host= per request: Buy now (open), the waitlist (sold out) or reservations (closed). */
+async function TopCta({ searchParams }: { searchParams: SearchParams }) {
+  const { visit, state } = await getStorefront(firstParam((await searchParams).host));
+  if (state === "open") {
+    const href = buyHref(visit.hostCode);
+    return (
+      <>
+        <BuyNow href={href} id="buy-top" />
+        <StickyBuy href={href} price={priceLines().alone} />
+      </>
+    );
+  }
+  if (state === "soldout") {
     // Sold out: the reservation form doubles as the waitlist.
     return (
       <>
         <h2 className="sc-when sc-when--soldout">sold out, join the waitlist</h2>
         <ReserveForm visit={visit} />
-      </>
-    );
-  }
-  if (store) {
-    return (
-      <>
-        <h2 className="sc-when">Get yours.</h2>
-        <BuyForm visit={visit} prices={priceLines()} firstDrop={FIRST_DROP_UNITS} />
       </>
     );
   }
@@ -83,5 +125,15 @@ async function GetYours({ searchParams }: { searchParams: PageProps<"/">["search
       <p className="sc-text">reserve yours, pay at launch.</p>
       <ReserveForm visit={visit} />
     </>
+  );
+}
+
+async function BottomCta({ searchParams }: { searchParams: SearchParams }) {
+  const { visit, state } = await getStorefront(firstParam((await searchParams).host));
+  if (state === "open") return <BuyNow href={buyHref(visit.hostCode)} id="buy-bottom" />;
+  return (
+    <a href="#get-yours" className="sc-btn sc-buynow">
+      {state === "soldout" ? "Join the waitlist" : "Reserve yours"}
+    </a>
   );
 }

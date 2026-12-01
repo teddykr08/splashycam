@@ -4,9 +4,14 @@ import Link from "next/link";
 
 // Files in dashboard/public/. Until they exist, labeled placeholders show.
 export const CLIP = "launch-clip.mp4"; // tall 9:16 works best; plays muted on a loop
-// Header logo: logo.png if present (e.g. a transparent one), else logo.jpg, else a placeholder.
-export const LOGO_FILES = ["logo.png", "logo.jpg"] as const;
+// Header logo: logo.webp (small, 192px) if present, else logo.png, else logo.jpg, else a placeholder.
+export const LOGO_FILES = ["logo.webp", "logo.png", "logo.jpg"] as const;
 export const INSTAGRAM = "splashycam.shop";
+// The 360 viewers and their assets live in dashboard/public/360/. Until they're
+// there, the pages fall back to the clip.
+export const SPIN_FILES = { auto: "360/splashycam_autospin.html", drag: "360/splashycam_360.html" } as const;
+// Still frame shown until the 360 has loaded (and on slow connections).
+const SPIN_POSTERS = ["360/poster.webp", "360/poster.jpg", "360/poster.png"];
 
 const inPublic = (file: string) => existsSync(path.join(process.cwd(), "public", file));
 
@@ -30,6 +35,16 @@ export function Logo({ href }: { href?: string }) {
       )}
     </div>
   );
+}
+
+/** "/launch-clip.mp4", or null until it's in public/. */
+export const clipSrc = () => (inPublic(CLIP) ? `/${CLIP}` : null);
+
+/** The 360 viewer to embed, or null while its file isn't in public/360/. */
+export function spin360(kind: keyof typeof SPIN_FILES): { src: string; poster: string | null } | null {
+  if (!inPublic(SPIN_FILES[kind])) return null;
+  const poster = SPIN_POSTERS.find(inPublic);
+  return { src: `/${SPIN_FILES[kind]}`, poster: poster ? `/${poster}` : null };
 }
 
 export function Clip({ small = false }: { small?: boolean }) {

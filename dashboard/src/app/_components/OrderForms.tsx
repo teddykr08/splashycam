@@ -1,10 +1,10 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { reserve, startCheckout, type CheckoutState, type ReserveState } from "../actions";
 import type { ReservationField } from "@/lib/launch";
-import type { Delivery } from "@/lib/rules";
-import { MAX_QUANTITY } from "@/lib/store";
+import { UNIT_PRICE_CENTS, type Delivery } from "@/lib/rules";
+import { FIRST_DROP_NOTE, MAX_QUANTITY, priceText } from "@/lib/store";
 import { VARIANT_TITLES } from "@/lib/variants";
 import { Field, inputProps } from "./Field";
 import { Honeypot } from "./Honeypot";
@@ -29,10 +29,13 @@ function DeliveryChoice({
   picked,
   error,
   prices,
+  onPick,
 }: {
   options: Delivery[];
   picked?: string;
   error?: string;
+  /** The buy form tracks the pick for its total. */
+  onPick?: (d: Delivery) => void;
   /** Only passed once the store is open. */
   prices?: Record<Delivery, string>;
 }) {
@@ -51,7 +54,7 @@ function DeliveryChoice({
       <div className="sc-delivery__options">
         {options.map((d) => (
           <label key={d} className="sc-delivery__option">
-            <input type="radio" name="delivery" value={d} defaultChecked={picked === d} required />
+            <input type="radio" name="delivery" value={d} defaultChecked={picked === d} onChange={() => onPick?.(d)} required />
             <span>
               <strong>{VARIANT_TITLES[d]}</strong>
               <small>{HINTS[d]}</small>
@@ -125,25 +128,66 @@ export function ReserveForm({ visit }: { visit: Visit }) {
 
 const checkoutInitial: CheckoutState = { status: "idle" };
 
-/** The buy flow (only when STORE_OPEN): delivery + quantity → Shopify checkout. */
-export function BuyForm({ visit, prices, firstDrop }: { visit: Visit; prices: Record<Delivery, string>; firstDrop: number }) {
+/**
+ * The buy page form (only when STORE_OPEN): delivery (only if School box is
+ * offered) + quantity 1-MAX_QUANTITY → total → Shopify checkout via the
+ * existing cart permalink, with the host link as a hidden field.
+ */
+export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delivery, string> }) {
   const [state, action, pending] = useActionState(startCheckout, checkoutInitial);
+  const [qty, setQty] = useState(1);
+  const [picked, setPicked] = useState<Delivery | undefined>(visit.options.length === 1 ? visit.options[0] : undefined);
+  const unit = UNIT_PRICE_CENTS[picked ?? "alone"];
+  const total = priceText(unit * qty);
+  const clamp = (n: number) => Math.min(MAX_QUANTITY, Math.max(1, Math.round(n) || 1));
 
   return (
-    <form action={action} className="sc-card sc-order-form">
+    <form action={action} className="sc-card sc-order-form sc-buyform">
       {visit.hostCode && <input type="hidden" name="host" value={visit.hostCode} />}
-      <DeliveryChoice options={visit.options} prices={prices} />
-      <Field id="quantity" label="How many?" small>
-        <input id="quantity" name="quantity" className="sc-field sc-field--qty" type="number" inputMode="numeric" min={1} max={MAX_QUANTITY} defaultValue={1} required />
-      </Field>
+      <DeliveryChoice options={visit.options} prices={prices} onPick={setPicked} />
+      <div className="sc-field-group">
+        <label className="sc-label" htmlFor="quantity">
+          How many?
+        </label>
+        <div className="sc-qty">
+          <button type="button" className="sc-qty__btn" aria-label="One less" onClick={() => setQty((q) => clamp(q - 1))} disabled={qty <= 1}>
+            −
+          </button>
+          <input
+            id="quantity"
+            name="quantity"
+            className="sc-field sc-qty__input"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={MAX_QUANTITY}
+            value={qty}
+            onChange={(e) => setQty(clamp(Number(e.target.value)))}
+            required
+          />
+          <button
+            type="button"
+            className="sc-qty__btn"
+            aria-label="One more"
+            onClick={() => setQty((q) => clamp(q + 1))}
+            disabled={qty >= MAX_QUANTITY}
+          >
+            +
+          </button>
+        </div>
+      </div>
+      <p className="sc-total" aria-live="polite">
+        <span>Total</span>
+        <strong>{total}</strong>
+      </p>
       {state.status === "error" && (
         <p className="sc-error" role="alert">
           {state.message}
         </p>
       )}
-      <p className="sc-drop">only {firstDrop} in the first drop</p>
-      <button className="sc-btn sc-btn--wide" type="submit" disabled={pending}>
-        {pending ? "One sec…" : "Checkout"}
+      <p className="sc-drop">{FIRST_DROP_NOTE}</p>
+      <button className="sc-btn sc-btn--wide sc-buynow sc-buynow--checkout" type="submit" disabled={pending}>
+        {pending ? "One sec…" : `Checkout · ${total}`}
       </button>
     </form>
   );

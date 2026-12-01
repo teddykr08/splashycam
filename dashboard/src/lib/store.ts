@@ -16,7 +16,8 @@ import { UNIT_PRICE_CENTS, type Delivery } from "./rules";
 import { HOST_ATTRIBUTE } from "./variants";
 
 export const MAX_QUANTITY = 10;
-export const FIRST_DROP_UNITS = 13;
+/** Scarcity line in the buy flow. No unit count: the drop size can change. */
+export const FIRST_DROP_NOTE = "first drop is limited";
 export const DEFAULT_STORE_DOMAIN = "nki1un-ai.myshopify.com";
 
 export interface HostForLink {
@@ -122,4 +123,9 @@ export function priceLines(): Record<Delivery, string> {
     box: `${priceText(UNIT_PRICE_CENTS.box)} · save ${priceText(saving)} by ordering through your school`,
     alone: `${priceText(UNIT_PRICE_CENTS.alone)} · free shipping`,
   };
+}
+
+/** The buy page, carrying the host link along: "/buy" or "/buy?host=LINCOLN-7KX". */
+export function buyHref(hostCode: string | null): string {
+  return hostCode ? `/buy?host=${encodeURIComponent(hostCode)}` : "/buy";
 }

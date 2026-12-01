@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { boxesLive } from "./flags";
 import {
+  buyHref,
   cartPermalink,
+  FIRST_DROP_NOTE,
   deliveryOptions,
   isSoldOut,
   parseQuantity,
@@ -96,5 +98,12 @@ describe("store", () => {
   it("prices: Ship to me $18.99 with free shipping", () => {
     expect(priceLines().alone).toBe("$18.99 · free shipping");
     expect(priceText(1500)).toBe("$15");
+  });
+
+  it("Buy now keeps the host link; the drop note has no unit count", () => {
+    expect(buyHref(null)).toBe("/buy");
+    expect(buyHref("LINCOLN-7KX")).toBe("/buy?host=LINCOLN-7KX");
+    expect(FIRST_DROP_NOTE).toBe("first drop is limited");
+    expect(FIRST_DROP_NOTE).not.toMatch(/\d/);
   });
 });

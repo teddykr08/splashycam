@@ -1,0 +1,59 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { Clip, Footer, Logo, spin360 } from "../_components/Site";
+import { BuyForm, ReserveForm } from "../_components/OrderForms";
+import { Spin360 } from "../_components/Spin360";
+import { priceLines } from "@/lib/store";
+import { firstParam, getStorefront } from "@/lib/storefront";
+
+export const metadata: Metadata = {
+  title: "Buy Splashy Cam",
+  description: "A phone mount for any water gun. Film your kills hands free.",
+};
+
+// The simple buy page behind every "Buy now": product, drag-to-rotate 360,
+// quantity, total, checkout. ?host= rides along to the cart attribute.
+// Sold out or not open yet: same waitlist/reservation form as "/".
+export default function BuyPage({ searchParams }: PageProps<"/buy">) {
+  const spin = spin360("drag");
+  return (
+    <>
+      <main>
+        <section className="sc-section sc-hero sc-buypage">
+          <div className="sc-wrap sc-stack">
+            <Logo href="/" />
+            <h1 className="sc-title sc-pitch">Splashy Cam</h1>
+            <p className="sc-text sc-buypage__sub">the phone mount for any water gun.</p>
+            {spin ? <Spin360 src={spin.src} poster={spin.poster} title="Splashy Cam 360° view, drag to rotate" drag priority /> : <Clip small />}
+            <div className="sc-signup" id="get-yours">
+              <Suspense fallback={<div className="sc-order-placeholder" aria-busy="true" />}>
+                <BuyPanel searchParams={searchParams} />
+              </Suspense>
+            </div>
+          </div>
+        </section>
+      </main>
+      <Footer />
+    </>
+  );
+}
+
+async function BuyPanel({ searchParams }: { searchParams: PageProps<"/buy">["searchParams"] }) {
+  const { visit, state } = await getStorefront(firstParam((await searchParams).host));
+  if (state === "open") return <BuyForm visit={visit} prices={priceLines()} />;
+  if (state === "soldout") {
+    return (
+      <>
+        <h2 className="sc-when sc-when--soldout">sold out, join the waitlist</h2>
+        <ReserveForm visit={visit} />
+      </>
+    );
+  }
+  return (
+    <>
+      <h2 className="sc-when">Launching January.</h2>
+      <p className="sc-text">reserve yours, pay at launch.</p>
+      <ReserveForm visit={visit} />
+    </>
+  );
+}
