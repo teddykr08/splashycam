@@ -1,7 +1,19 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { syncShopifyDiscount } from "./host-codes";
 import { recordOrder } from "./orders";
-import { buildRepRows, isPreviewBot, loadRepRows, parseRepCode, parseSlug, recordPayout, visitRedirect, type RepHost } from "./reps";
+import {
+  buildRepRows,
+  isCustomSlug,
+  isPreviewBot,
+  loadRepRows,
+  parseRepCode,
+  parseSlug,
+  recordPayout,
+  slugAfterCodeChange,
+  slugForCode,
+  visitRedirect,
+  type RepHost,
+} from "./reps";
 import { parseOrder, type ShopifyOrder } from "./shopify";
 import { fakeDb, type Row } from "./testing/fake-db";
 
@@ -20,6 +32,21 @@ describe("slugs and codes", () => {
     expect(parseRepCode(" ontario ")).toBe("ONTARIO");
     expect(parseRepCode("bad code")).toBeNull();
   });
+  it("the slug is the code in lowercase", () => {
+    expect(slugForCode("ONTARIO")).toBe("ontario");
+    expect(slugForCode("WV_27")).toBe("wv-27");
+    expect(slugForCode("BUY")).toBeNull(); // a page on the site
+  });
+  it("changing a code moves the slug, unless it was edited by hand", () => {
+    expect(slugAfterCodeChange({ slug_custom: false }, "ONTARIO2")).toBe("ontario2");
+    expect(slugAfterCodeChange({ slug_custom: true }, "ONTARIO2")).toBeNull();
+    expect(slugAfterCodeChange({ slug_custom: false }, "ADMIN")).toBeNull();
+  });
+  it("a hand-typed slug is custom unless it matches the code", () => {
+    expect(isCustomSlug("ONTARIO", "ont-high")).toBe(true);
+    expect(isCustomSlug("ONTARIO", "ontario")).toBe(false);
+    expect(isCustomSlug(null, "ontario")).toBe(true);
+  });
   it("link-preview bots and crawlers aren't people", () => {
     expect(isPreviewBot(IPHONE)).toBe(false);
     expect(isPreviewBot("facebookexternalhit/1.1")).toBe(true);
@@ -36,8 +63,8 @@ const countVisit = (args: Record<string, unknown>, tables: Record<string, Row[]>
   return h.code;
 };
 
-const ONT = { id: "h1", name: "Ava", school: "Ontario High", code: "ONT-7KX", slug: "ontario", discount_code: "ONTARIO", shopify_discount_id: null, link_visits: 0, boxes_enabled: false };
-const WV = { id: "h2", name: "Ben", school: "West Valley", code: "WV-2AB", slug: "westvalley", discount_code: "WV27", shopify_discount_id: null, link_visits: 0, boxes_enabled: false };
+const ONT = { id: "h1", name: null, school: null, code: "ONT-7KX", slug: "ontario", slug_custom: false, instagram: "ava.ont", discount_code: "ONTARIO", shopify_discount_id: null, link_visits: 0, boxes_enabled: false };
+const WV = { id: "h2", name: null, school: null, code: "WV-2AB", slug: "westvalley", slug_custom: true, instagram: null, discount_code: "WV27", shopify_discount_id: null, link_visits: 0, boxes_enabled: false };
 
 describe("/<slug> visits", () => {
   let tables: Record<string, Row[]>;

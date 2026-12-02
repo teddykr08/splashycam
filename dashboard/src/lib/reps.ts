@@ -32,6 +32,24 @@ export function parseRepCode(raw: unknown): string | null {
 export const repLink = (slug: string) => `${SITE}/${slug}`;
 
 /**
+ * The slug a code gets automatically: lowercase, "_" → "-" (ONTARIO → ontario).
+ * Null when that would be a page on the site (a code like BUY or ADMIN).
+ */
+export function slugForCode(code: string): string | null {
+  return parseSlug(code.toLowerCase().replace(/_/g, "-"));
+}
+
+/** After a code change: the new slug, or null to keep the current one (edited by hand, or no valid slug). */
+export function slugAfterCodeChange(rep: { slug_custom: boolean }, newCode: string): string | null {
+  return rep.slug_custom ? null : slugForCode(newCode);
+}
+
+/** A slug typed by hand counts as custom unless it's exactly what the code gives. */
+export function isCustomSlug(code: string | null, slug: string): boolean {
+  return !code || slugForCode(code) !== slug;
+}
+
+/**
  * Link-preview fetchers (Instagram/iMessage/Snapchat/Discord cards…) and
  * crawlers open the link without a person behind it, so they don't count.
  */
@@ -68,10 +86,11 @@ export async function visitRedirect(db: Db, rawSlug: string, userAgent: string |
 
 export interface RepHost {
   id: string;
-  name: string;
-  school: string | null;
-  slug: string | null;
   discount_code: string | null;
+  slug: string | null;
+  /** True once the slug was edited by hand: it no longer follows the code. */
+  slug_custom: boolean;
+  instagram: string | null;
   shopify_discount_id: string | null;
   link_visits: number;
 }
@@ -121,7 +140,7 @@ export async function loadRepRows(db: Db): Promise<RepRow[]> {
   const [hosts, orders, payouts] = await Promise.all([
     db
       .from("hosts")
-      .select("id, name, school, slug, discount_code, shopify_discount_id, link_visits")
+      .select("id, discount_code, slug, slug_custom, instagram, shopify_discount_id, link_visits")
       .order("created_at", { ascending: false }),
     db.from("orders").select("host_id, units, status, attributed_by").not("host_id", "is", null),
     db.from("payouts").select("host_id, amount_cents"),

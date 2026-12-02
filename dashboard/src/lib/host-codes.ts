@@ -36,7 +36,7 @@ export async function syncShopifyDiscount(
   try {
     const created = await createHostDiscount(
       admin.config,
-      { code, hostName: host.data.name, hostCode: host.data.code, variantId, startsAt: new Date() },
+      { code, hostName: host.data.name ?? code, hostCode: host.data.code, variantId, startsAt: new Date() },
       fetchImpl,
     );
     if (created.ok) id = created.id;

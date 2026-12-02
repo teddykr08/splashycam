@@ -224,7 +224,8 @@ export type Database = {
           link_visits: number;
           game_starts_at: string | null;
           id: string;
-          name: string;
+          name: string | null;
+          slug_custom: boolean;
           ship_to: Json | null;
           user_id: string | null;
         };
@@ -243,7 +244,8 @@ export type Database = {
           link_visits?: number;
           game_starts_at?: string | null;
           id?: string;
-          name: string;
+          name?: string | null;
+          slug_custom?: boolean;
           ship_to?: Json | null;
           user_id?: string | null;
         };
@@ -262,7 +264,8 @@ export type Database = {
           link_visits?: number;
           game_starts_at?: string | null;
           id?: string;
-          name?: string;
+          name?: string | null;
+          slug_custom?: boolean;
           ship_to?: Json | null;
           user_id?: string | null;
         };

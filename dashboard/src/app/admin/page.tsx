@@ -3,19 +3,19 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AddRepForm } from "./AddRepForm";
-import { logout, markPaid, setCode, setSlug } from "./actions";
+import { logout, markPaid, setCode, setInstagram, setSlug } from "./actions";
 import { isAdmin } from "@/lib/admin-auth";
 import { hostCodesLive } from "@/lib/flags";
 import { shopifyCodesConfigured } from "@/lib/host-codes";
-import { loadRepRows, type RepRow } from "@/lib/reps";
+import { loadRepRows, repLink, type RepRow } from "@/lib/reps";
 import { SHOP_TIME_ZONE } from "@/lib/rules";
 import { priceText } from "@/lib/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = { title: "Admin · Splashy Cam", robots: { index: false, follow: false } };
 
-// Reps: add one at the top; one row each below with their link, code, visits,
-// orders, units, what they're owed and what's been paid. Under it, read-only:
+// Reps: add one at the top (just a code, optionally an Instagram); one row each
+// below with their code, link, visits, orders, units, owed and paid. Under it, read-only:
 // rep applications (from /hosts) and reservations/waitlist.
 export default function AdminPage() {
   return (
@@ -135,6 +135,39 @@ async function Admin() {
   );
 }
 
+/** One editable cell: the value in an input and a save link. Keyed by value so it shows saved changes (e.g. a slug that followed the code). */
+function InlineEdit({
+  action,
+  name,
+  value,
+  label,
+  optional = false,
+}: {
+  action: (fd: FormData) => Promise<void>;
+  name: string;
+  value: string | null;
+  label: string;
+  optional?: boolean;
+}) {
+  return (
+    <form action={action} className="sc-admin__cell">
+      <input
+        className="sc-field"
+        name={name}
+        defaultValue={value ?? ""}
+        aria-label={label}
+        placeholder={optional ? "none" : undefined}
+        required={!optional}
+        autoCapitalize="off"
+        spellCheck={false}
+      />
+      <button className="sc-admin__link" type="submit">
+        save
+      </button>
+    </form>
+  );
+}
+
 const when = (iso: string) =>
   new Intl.DateTimeFormat("en-US", { timeZone: SHOP_TIME_ZONE, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(
     new Date(iso),
@@ -148,13 +181,12 @@ function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
       <table>
         <thead>
           <tr>
-            <th>Name</th>
-            <th>School</th>
+            <th>Code</th>
             <th>Slug</th>
-            <th>Shopify code</th>
-            <th>Link visits</th>
+            <th>Instagram</th>
+            <th>Visits</th>
             <th>Orders via link</th>
-            <th>Orders via code only</th>
+            <th>Orders via code</th>
             <th>Units</th>
             <th>Owed</th>
             <th>Paid</th>
@@ -164,27 +196,22 @@ function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
-              <td>{r.name}</td>
-              <td>{r.school}</td>
               <td>
-                <form action={setSlug.bind(null, r.id)} className="sc-admin__cell">
-                  <input className="sc-field" name="slug" defaultValue={r.slug ?? ""} aria-label={`Slug for ${r.name}`} required />
-                  <button className="sc-admin__link" type="submit">
-                    save
-                  </button>
-                </form>
-                {r.slug && <span className="sc-admin__small">splashycam.shop/{r.slug}</span>}
-              </td>
-              <td>
-                <form action={setCode.bind(null, r.id)} className="sc-admin__cell">
-                  <input className="sc-field" name="code" defaultValue={r.discount_code ?? ""} aria-label={`Code for ${r.name}`} required />
-                  <button className="sc-admin__link" type="submit">
-                    save
-                  </button>
-                </form>
+                <InlineEdit key={`code-${r.discount_code}`} action={setCode.bind(null, r.id)} name="code" value={r.discount_code} label="Code" />
                 {codesLive && r.discount_code && !r.shopify_discount_id && (
                   <span className="sc-admin__small sc-error">not in Shopify yet (save to retry)</span>
                 )}
+              </td>
+              <td>
+                <InlineEdit key={`slug-${r.slug}`} action={setSlug.bind(null, r.id)} name="slug" value={r.slug} label="Slug" />
+                {r.slug && (
+                  <a className="sc-admin__small" href={repLink(r.slug)} target="_blank" rel="noopener noreferrer">
+                    splashycam.shop/{r.slug}
+                  </a>
+                )}
+              </td>
+              <td>
+                <InlineEdit key={`ig-${r.instagram}`} action={setInstagram.bind(null, r.id)} name="instagram" value={r.instagram} label="Instagram" optional />
               </td>
               <td>{r.link_visits}</td>
               <td>{r.viaLink}</td>

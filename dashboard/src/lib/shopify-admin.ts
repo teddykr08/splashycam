@@ -113,7 +113,7 @@ export const CREATE_HOST_DISCOUNT = /* GraphQL */ `
 /** The discountCodeBasicCreate input: $2 off each Ship to me unit, for everyone, no combining. */
 export function hostDiscountInput(args: { code: string; hostName: string; hostCode: string; variantId: string; startsAt: Date }) {
   return {
-    title: `Host ${args.hostName} (${args.hostCode})`,
+    title: `Rep ${args.hostName} (${args.hostCode})`,
     code: args.code,
     startsAt: args.startsAt.toISOString(),
     context: { all: "ALL" },

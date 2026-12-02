@@ -58,7 +58,7 @@ async function Dashboard({
 
   return (
     <>
-      <h1 className="sc-title sc-pitch">hey {host.name.split(" ")[0]} 👋</h1>
+      <h1 className="sc-title sc-pitch">hey {host.name?.split(" ")[0] || (host.instagram ? `@${host.instagram}` : "there")} 👋</h1>
 
       <section
         className="sc-card sc-hostdash__card"

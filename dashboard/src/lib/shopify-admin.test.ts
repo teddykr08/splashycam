@@ -48,7 +48,7 @@ describe("creating a host discount", () => {
     const body = JSON.parse(String(calls[0].init.body));
     expect(body.query).toContain("discountCodeBasicCreate(basicCodeDiscount: $input)");
     expect(body.variables.input).toEqual({
-      title: "Host Ethan (MVH-7KX)",
+      title: "Rep Ethan (MVH-7KX)",
       code: "MVHASSASSIN2027",
       startsAt: "2027-01-01T00:00:00.000Z",
       context: { all: "ALL" },

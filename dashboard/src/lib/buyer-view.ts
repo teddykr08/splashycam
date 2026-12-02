@@ -53,7 +53,7 @@ const firstName = (name: string | null | undefined) => (name ?? "").trim().split
 export function buildBuyerView(
   order: BuyerOrderRow,
   box: BuyerBoxRow | null,
-  host: { name: string; game_starts_at: string | null } | null,
+  host: { name: string | null; game_starts_at: string | null } | null,
 ): BuyerView {
   let stage: BuyerStage;
   let shipsBy: string | null = null;

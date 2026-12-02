@@ -15,7 +15,8 @@ const TOKEN = /^[0-9a-f]{36}$/;
 
 export interface DashboardHost {
   id: string;
-  name: string;
+  name: string | null;
+  instagram: string | null;
   code: string;
   school: string | null;
   game_starts_at: string | null;
@@ -28,7 +29,7 @@ export async function findHostByToken(token: string): Promise<DashboardHost | nu
   if (!TOKEN.test(token)) return null;
   const { data, error } = await createAdminClient()
     .from("hosts")
-    .select("id, name, code, school, game_starts_at, boxes_enabled, discount_code, slug")
+    .select("id, name, instagram, code, school, game_starts_at, boxes_enabled, discount_code, slug")
     .eq("dashboard_token", token)
     .maybeSingle();
   if (error) throw error;
