@@ -5,6 +5,7 @@
  * does nothing (codes are made by hand in Shopify; the code text is all we
  * need). A code that's already in Shopify is adopted.
  */
+import { hostCodesLive } from "./flags";
 import { createHostDiscount, findDiscountIdByCode, readAdminConfig } from "./shopify-admin";
 import type { Db } from "./supabase/admin";
 
@@ -13,6 +14,21 @@ export function shopifyCodesConfigured(env: Record<string, string | undefined> =
   return readAdminConfig(env).ok;
 }
 
+/**
+ * After a rep is added or their code changes: the Shopify discount, only with
+ * HOST_CODES on and a token set; otherwise nothing. Never throws, so it can't
+ * block saving. Returns an error message, or null.
+ */
+export async function syncRepCode(db: Db, hostId: string): Promise<string | null> {
+  if (!hostCodesLive() || !shopifyCodesConfigured()) return null;
+  const made = await syncShopifyDiscount(db, hostId).catch((e: unknown) => ({
+    ok: false as const,
+    message: e instanceof Error ? e.message : "failed",
+  }));
+  if (made.ok) return null;
+  console.error("[rep code]", hostId, made.message);
+  return made.message;
+}
 
 export type SyncCodeResult = { ok: true; skipped?: true } | { ok: false; message: string };
 

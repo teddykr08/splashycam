@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AddRepForm } from "./AddRepForm";
+import { DeleteRep } from "./DeleteRep";
 import { logout, markPaid, setCode, setInstagram, setSlug } from "./actions";
 import { isAdmin } from "@/lib/admin-auth";
 import { hostCodesLive } from "@/lib/flags";
@@ -15,7 +16,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export const metadata: Metadata = { title: "Admin · Splashy Cam", robots: { index: false, follow: false } };
 
 // Reps: add one at the top (just a code, optionally an Instagram); one row each
-// below with their code, link, visits, orders, units, owed and paid. Under it, read-only:
+// below with their code, link, visits, orders, units, owed and paid, editable and
+// deletable. Reps who signed up themselves on /hosts show here too. Under it, read-only:
 // rep applications (from /hosts) and reservations/waitlist.
 export default function AdminPage() {
   return (
@@ -191,6 +193,7 @@ function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
             <th>Owed</th>
             <th>Paid</th>
             <th></th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -229,6 +232,9 @@ function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
                 ) : (
                   <span className="sc-admin__small">paid up</span>
                 )}
+              </td>
+              <td>
+                <DeleteRep hostId={r.id} code={r.discount_code} />
               </td>
             </tr>
           ))}

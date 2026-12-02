@@ -53,6 +53,12 @@ export function parseInstagram(raw: string): string | null {
   return INSTAGRAM.test(handle) ? handle : null;
 }
 
+/** An optional Instagram field: "" → null, "@name" or a profile URL → "name", junk → false. */
+export function optionalInstagram(raw: string): string | null | false {
+  if (!raw.trim()) return null;
+  return parseInstagram(raw) ?? false;
+}
+
 /** A real calendar date in YYYY-MM-DD, between 2025 and 2035. */
 export function parseDate(raw: string): string | null {
   const m = DATE.exec(raw.trim());

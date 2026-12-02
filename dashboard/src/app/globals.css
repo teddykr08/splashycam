@@ -464,6 +464,38 @@ body {
   gap: 16px;
 }
 
+.sc-repdone__deal {
+  margin: 0;
+  font-family: var(--sc-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.sc-repdone__block {
+  display: grid;
+  gap: 8px;
+}
+
+.sc-repdone__code {
+  margin: 0;
+  padding: 10px 16px;
+  border: var(--sc-outline) dashed var(--sc-ink);
+  border-radius: 16px;
+  background: var(--sc-cream);
+  font-family: var(--sc-display);
+  font-size: clamp(1.6rem, 8vw, 2.4rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.sc-repdone__open {
+  font-weight: 700;
+  color: var(--sc-ink);
+}
+
 .sc-pair {
   display: grid;
   gap: 16px;
@@ -858,6 +890,10 @@ body {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+.sc-admin__delete {
+  color: #b71c1c;
 }
 
 .sc-admin__section {

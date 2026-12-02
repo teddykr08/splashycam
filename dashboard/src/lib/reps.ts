@@ -5,6 +5,8 @@
  * (attribution.ts). Each unit earns them HOST_CUT_CENTS.alone ($2.50); "mark
  * paid" records a payout of whatever is still owed.
  */
+import { randomInt } from "node:crypto";
+import { makeHostCode } from "./admin-view";
 import { DISCOUNT_CODE } from "./attribution";
 import { HOST_CUT_CENTS, payoutWeekStart } from "./rules";
 import type { Db } from "./supabase/admin";
@@ -14,7 +16,7 @@ export const SITE = "https://www.splashycam.shop";
 /** Paths the site already uses (or may), so a rep can't take them as a slug. */
 export const RESERVED_SLUGS = new Set([
   "360", "admin", "api", "buy", "cart", "checkout", "h", "help", "host", "hosts", "icon", "login",
-  "o", "order", "orders", "privacy", "rep", "reps", "shop", "terms", "www",
+  "o", "order", "orders", "privacy", "rep", "reps", "shop", "story", "terms", "www",
 ]);
 
 /** "  Ontario " → "ontario"; null if it can't be a slug (or is reserved). */
@@ -58,6 +60,67 @@ export function isPreviewBot(userAgent: string | null): boolean {
   return /bot|crawl|spider|preview|facebookexternalhit|meta-externalagent|whatsapp|snapchat|discord|slack|telegram|embedly|curl|wget|python-requests|headless/i.test(
     userAgent,
   );
+}
+
+// ---------------------------------------------------------------- new rep
+
+export const CODE_HELP = "Codes are 2-30 letters or numbers (- and _ are ok too).";
+const UNIQUE_VIOLATION = "23505";
+
+export type NewRep = { ok: true; id: string; code: string; slug: string; token: string } | { ok: false; message: string };
+
+/**
+ * A new rep from a code (+ optional Instagram), from /admin or the public /hosts
+ * signup. Same rules both ways: capitals, unique, and the slug (the code in
+ * lowercase) can't be a page on the site.
+ */
+export async function createRep(db: Db, rawCode: unknown, instagram: string | null): Promise<NewRep> {
+  const code = parseRepCode(rawCode);
+  if (!code) return { ok: false, message: CODE_HELP };
+  const slug = slugForCode(code);
+  if (!slug) return { ok: false, message: `${code} is taken. Pick another code.` };
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    // hosts.code: the internal id carried in the "host" cart attribute.
+    const { data, error } = await db
+      .from("hosts")
+      .insert({ discount_code: code, slug, instagram, code: makeHostCode(code, randomInt), boxes_enabled: false })
+      .select("id, dashboard_token")
+      .single();
+    if (!error) return { ok: true, id: data.id, code, slug, token: data.dashboard_token };
+    if (error.code !== UNIQUE_VIOLATION) {
+      console.error("[createRep]", error);
+      return { ok: false, message: "Couldn't save. Try again." };
+    }
+    const which = uniqueClash(error);
+    if (which === "slug" || which === "code") return { ok: false, message: `${code} is taken. Pick another code.` };
+    // internal host code collision: draw another
+  }
+  return { ok: false, message: "Couldn't save. Try again." };
+}
+
+/** Which unique column a 23505 was about. */
+export function uniqueClash(e: { message: string; details?: string | null }): "slug" | "code" | "hostcode" | "other" {
+  const s = `${e.message} ${e.details ?? ""}`;
+  return /slug/.test(s) ? "slug" : /discount_code/.test(s) ? "code" : /code/.test(s) ? "hostcode" : "other";
+}
+
+/**
+ * Delete a rep. Only one with no orders, boxes or payouts: those are money
+ * records, so a rep who has sold something stays (edit them instead).
+ * Reservations made through them keep, without the rep.
+ */
+export async function deleteRep(db: Db, hostId: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const [orders, boxes, payouts] = await Promise.all(
+    (["orders", "boxes", "payouts"] as const).map((t) => db.from(t).select("id").eq("host_id", hostId)),
+  );
+  for (const r of [orders, boxes, payouts]) if (r.error) throw r.error;
+  if (orders.data?.length || boxes.data?.length || payouts.data?.length) {
+    return { ok: false, message: "This rep has orders or payouts, so they can't be deleted." };
+  }
+  const { error } = await db.from("hosts").delete().eq("id", hostId);
+  if (error) throw error;
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------- the visit

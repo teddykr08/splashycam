@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { Clip, Footer, INSTAGRAM, Logo } from "../_components/Site";
-import { HostForm } from "../_components/HostForm";
+import { RepSignup } from "../_components/RepSignup";
 
 // /hosts is the public rep signup (the URL stays /hosts; the word on the page is "rep").
-// Keep the copy vague: no percentages, prices, payout methods, boxes, discounts or pot.
+// Signing up is instant (RepSignup): pick a code, get your link, code and dashboard.
 const TITLE = "Be the Splashy Cam rep at your school";
 const DESCRIPTION = "Run your school's Senior Assassin game? Get a cut of every sale you bring in. Free to join.";
 export const metadata: Metadata = {
@@ -14,9 +14,9 @@ export const metadata: Metadata = {
 };
 
 const STEPS = [
-  { title: "sign up below", text: "takes a minute." },
-  { title: "get your own link", text: "share it with your players." },
-  { title: "earn a cut", text: "of every order that comes through it." },
+  { title: "pick your code", text: "takes ten seconds." },
+  { title: "share your code and link", text: "your people get $2 off." },
+  { title: "earn $2.50", text: "on every one they buy." },
 ];
 
 const FAQ: { q: string; a: string }[] = [
@@ -26,9 +26,9 @@ const FAQ: { q: string; a: string }[] = [
     q: "what do i actually do?",
     a: "share your link with your players however you want (story, post, group chat). how much you share is up to you.",
   },
-  { q: "how do i get paid?", a: "you get a cut of every sale through your link. we'll send you the details once you're approved." },
+  { q: "how do i get paid?", a: "you get $2.50 for every one sold through your code or link. your dashboard shows what you've earned." },
   { q: "when does it launch?", a: "january." },
-  { q: "our game already started, can i still join?", a: "yes. that's why we ask for your dates." },
+  { q: "our game already started, can i still join?", a: "yes." },
 ];
 
 export default function HostsPage() {
@@ -55,7 +55,7 @@ export default function HostsPage() {
               down the line. You get out of it as much as you put in.
             </p>
             <a className="sc-btn sc-hosts__jump" href="#signup">
-              Sign me up <span aria-hidden="true">↓</span>
+              Get my code <span aria-hidden="true">↓</span>
             </a>
 
             <Clip small />
@@ -79,7 +79,7 @@ export default function HostsPage() {
             </section>
 
             <div className="sc-card sc-hosts__card" id="signup">
-              <HostForm />
+              <RepSignup />
             </div>
 
             <section className="sc-faq" aria-labelledby="faq-title">

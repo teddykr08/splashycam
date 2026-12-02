@@ -1,21 +1,26 @@
 "use server";
 
 /** Admin actions. Every one checks the admin session first. */
-import { randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin, signIn, signOut } from "@/lib/admin-auth";
-import { makeHostCode } from "@/lib/admin-view";
-import { hostCodesLive } from "@/lib/flags";
-import { shopifyCodesConfigured, syncShopifyDiscount } from "@/lib/host-codes";
-import { parseInstagram } from "@/lib/launch";
-import { isCustomSlug, parseRepCode, parseSlug, recordPayout, slugAfterCodeChange, slugForCode } from "@/lib/reps";
+import { syncRepCode } from "@/lib/host-codes";
+import { optionalInstagram } from "@/lib/launch";
+import {
+  createRep,
+  deleteRep,
+  isCustomSlug,
+  parseRepCode,
+  parseSlug,
+  recordPayout,
+  slugAfterCodeChange,
+  uniqueClash,
+} from "@/lib/reps";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const UNIQUE_VIOLATION = "23505";
 const done = () => revalidatePath("/admin");
 const text = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
-const CODE_HELP = "Code: 2-30 letters, numbers, - or _.";
 
 // ---------------------------------------------------------------- session
 
@@ -37,71 +42,23 @@ export async function logout() {
 
 // ---------------------------------------------------------------- reps
 
-/**
- * Shopify discount for the rep's code, only with HOST_CODES on and an Admin API
- * token set; otherwise the code text is just saved. Never blocks saving.
- */
-async function syncCode(hostId: string): Promise<string | null> {
-  if (!hostCodesLive() || !shopifyCodesConfigured()) return null;
-  const made = await syncShopifyDiscount(createAdminClient(), hostId).catch((e: unknown) => ({
-    ok: false as const,
-    message: e instanceof Error ? e.message : "failed",
-  }));
-  if (made.ok) return null;
-  console.error("[rep code]", hostId, made.message);
-  return made.message;
-}
-
-/** Which unique column a 23505 was about. */
-const clash = (e: { message: string; details?: string | null }) => {
-  const s = `${e.message} ${e.details ?? ""}`;
-  return /slug/.test(s) ? "slug" : /discount_code/.test(s) ? "code" : /\bcode\b/.test(s) ? "hostcode" : "other";
-};
+const syncCode = (hostId: string) => syncRepCode(createAdminClient(), hostId);
 
 export type AddRepState = { status: "idle" } | { status: "error"; message: string } | { status: "done"; message: string };
-
-/** Instagram username from the form: "" → null, "@name" or a profile URL → "name", junk → false. */
-function username(raw: string): string | null | false {
-  if (!raw) return null;
-  return parseInstagram(raw) ?? false;
-}
 
 /** Add a rep from just their code (+ optional Instagram). The slug is the code in lowercase. */
 export async function addRep(_prev: AddRepState, fd: FormData): Promise<AddRepState> {
   await requireAdmin();
-  const code = parseRepCode(text(fd, "code"));
-  if (!code) return { status: "error", message: CODE_HELP };
-  const slug = slugForCode(code);
-  if (!slug) return { status: "error", message: `/${code.toLowerCase()} is a page on the site. Pick another code.` };
-  const instagram = username(text(fd, "instagram"));
+  const instagram = optionalInstagram(text(fd, "instagram"));
   if (instagram === false) return { status: "error", message: "That Instagram username doesn't look right." };
-
-  const db = createAdminClient();
-  for (let attempt = 0; attempt < 5; attempt++) {
-    // hosts.code: the internal id carried in the "host" cart attribute.
-    const { data, error } = await db
-      .from("hosts")
-      .insert({ discount_code: code, slug, instagram, code: makeHostCode(code, randomInt), boxes_enabled: false })
-      .select("id")
-      .single();
-    if (!error) {
-      const shopifyError = await syncCode(data.id);
-      done();
-      return {
-        status: "done",
-        message: `Added ${code}: splashycam.shop/${slug}${shopifyError ? ` (not in Shopify yet: ${shopifyError})` : ""}.`,
-      };
-    }
-    if (error.code !== UNIQUE_VIOLATION) {
-      console.error("[addRep]", error);
-      return { status: "error", message: "Couldn't save. Try again." };
-    }
-    const which = clash(error);
-    if (which === "slug") return { status: "error", message: `Another rep already has /${slug}.` };
-    if (which === "code") return { status: "error", message: `Another rep already has code ${code}.` };
-    // internal host code collision: draw another
-  }
-  return { status: "error", message: "Couldn't save. Try again." };
+  const rep = await createRep(createAdminClient(), text(fd, "code"), instagram);
+  if (!rep.ok) return { status: "error", message: rep.message };
+  const shopifyError = await syncCode(rep.id);
+  done();
+  return {
+    status: "done",
+    message: `Added ${rep.code}: splashycam.shop/${rep.slug}${shopifyError ? ` (not in Shopify yet: ${shopifyError})` : ""}.`,
+  };
 }
 
 /**
@@ -141,7 +98,7 @@ export async function setCode(hostId: string, fd: FormData) {
     const slug = slugAfterCodeChange(cur.data, code);
     let { error } = await db.from("hosts").update(slug ? { ...patch, slug } : patch).eq("id", hostId);
     // The matching slug belongs to another rep: change the code, keep the slug.
-    if (slug && error?.code === UNIQUE_VIOLATION && clash(error) === "slug") {
+    if (slug && error?.code === UNIQUE_VIOLATION && uniqueClash(error) === "slug") {
       ({ error } = await db.from("hosts").update(patch).eq("id", hostId));
     }
     if (error?.code === UNIQUE_VIOLATION) return; // code taken by another rep
@@ -154,7 +111,7 @@ export async function setCode(hostId: string, fd: FormData) {
 /** Change (or clear) a rep's Instagram username. Junk is ignored. */
 export async function setInstagram(hostId: string, fd: FormData) {
   await requireAdmin();
-  const instagram = username(text(fd, "instagram"));
+  const instagram = optionalInstagram(text(fd, "instagram"));
   if (instagram === false) return;
   const { error } = await createAdminClient().from("hosts").update({ instagram }).eq("id", hostId);
   if (error) throw error;
@@ -166,4 +123,15 @@ export async function markPaid(hostId: string) {
   await requireAdmin();
   await recordPayout(createAdminClient(), hostId, new Date());
   done();
+}
+
+export type DeleteRepState = { message: string | null };
+
+/** Delete a rep with no sales (see deleteRep). Their link stops working. */
+export async function removeRep(hostId: string): Promise<DeleteRepState> {
+  await requireAdmin();
+  const res = await deleteRep(createAdminClient(), hostId);
+  if (!res.ok) return { message: res.message };
+  done();
+  return { message: null };
 }

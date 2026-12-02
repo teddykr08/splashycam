@@ -3,6 +3,8 @@ import { syncShopifyDiscount } from "./host-codes";
 import { recordOrder } from "./orders";
 import {
   buildRepRows,
+  createRep,
+  deleteRep,
   isCustomSlug,
   isPreviewBot,
   loadRepRows,
@@ -196,5 +198,55 @@ describe("rep code in Shopify (HOST_CODES on)", () => {
     expect(r).toEqual({ ok: true, skipped: true });
     expect(called).toBe(false);
     expect(tables.hosts[0]).toMatchObject({ discount_code: "ONTARIO", shopify_discount_id: null });
+  });
+});
+
+describe("new reps (/admin and the /hosts self-serve signup)", () => {
+  let n = 0;
+  const db = (tables: Record<string, Row[]>) =>
+    fakeDb(tables, {}, {
+      unique: { hosts: ["discount_code", "slug", "code"] },
+      defaults: { hosts: () => ({ dashboard_token: `tok${++n}`, link_visits: 0, slug_custom: false }) },
+    });
+
+  it("code only: capitals, the slug is the code in lowercase, and they get a dashboard token", async () => {
+    const tables: Record<string, Row[]> = { hosts: [] };
+    const r = await createRep(db(tables), " west_hs27 ", "someone");
+    expect(r).toMatchObject({ ok: true, code: "WEST_HS27", slug: "west-hs27" });
+    expect(r.ok && r.token).toMatch(/^tok/);
+    expect(tables.hosts[0]).toMatchObject({ discount_code: "WEST_HS27", slug: "west-hs27", instagram: "someone", boxes_enabled: false });
+  });
+
+  it("a code someone already has, or the same code in other letters, is taken", async () => {
+    const tables: Record<string, Row[]> = { hosts: [] };
+    expect((await createRep(db(tables), "ONTARIO", null)).ok).toBe(true);
+    expect(await createRep(db(tables), "ontario", null)).toEqual({ ok: false, message: "ONTARIO is taken. Pick another code." });
+    expect(tables.hosts).toHaveLength(1);
+  });
+
+  it("a code whose link would be a page on the site is refused; so is junk", async () => {
+    const tables: Record<string, Row[]> = { hosts: [] };
+    for (const code of ["BUY", "admin", "Hosts", "story"]) expect((await createRep(db(tables), code, null)).ok).toBe(false);
+    for (const code of ["", "x", "has space", "emoji🙂", "a".repeat(31)]) expect((await createRep(db(tables), code, null)).ok).toBe(false);
+    expect(tables.hosts).toHaveLength(0);
+  });
+});
+
+describe("deleting a rep", () => {
+  it("a rep with no sales is deleted", async () => {
+    const tables: Record<string, Row[]> = { hosts: [{ id: "h1" }, { id: "h2" }], orders: [], boxes: [], payouts: [] };
+    expect(await deleteRep(fakeDb(tables), "h1")).toEqual({ ok: true });
+    expect(tables.hosts).toEqual([{ id: "h2" }]);
+  });
+
+  it("a rep with orders or payouts stays", async () => {
+    const tables: Record<string, Row[]> = {
+      hosts: [{ id: "h1" }, { id: "h2" }],
+      orders: [{ id: "o1", host_id: "h1" }],
+      boxes: [],
+      payouts: [{ id: "p1", host_id: "h2" }],
+    };
+    for (const id of ["h1", "h2"]) expect((await deleteRep(fakeDb(tables), id)).ok).toBe(false);
+    expect(tables.hosts).toHaveLength(2);
   });
 });

@@ -7,43 +7,46 @@
 import { redirect } from "next/navigation";
 import { boxesLive, hostCodesLive } from "@/lib/flags";
 import { checkSoldOut } from "@/lib/inventory";
+import { syncRepCode } from "@/lib/host-codes";
 import { findHostByCode } from "@/lib/host-data";
 import {
   isBot,
-  parseHostApplication,
+  optionalInstagram,
   parseReservation,
   schoolKey,
   type FieldErrors,
-  type HostField,
   type ReservationField,
 } from "@/lib/launch";
+import { createRep } from "@/lib/reps";
 import type { Delivery } from "@/lib/rules";
 import { cartPermalink, deliveryOptions, MAX_QUANTITY, parseQuantity, readStoreConfig } from "@/lib/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const UNIQUE_VIOLATION = "23505";
 
-export type HostState =
-  | { status: "idle" | "done" }
-  | { status: "error"; message: string; errors?: FieldErrors<HostField>; values?: Partial<Record<HostField, string>> };
+export type RepSignupState =
+  | { status: "idle" }
+  | { status: "error"; message: string; field?: "code" | "instagram"; values: { code: string; instagram: string } }
+  | { status: "done"; code: string; slug: string; token: string };
 
-const HOST_FIELDS: HostField[] = ["name", "email", "instagram", "school", "game_starts_on", "game_ends_on", "player_count"];
-/** What the person typed, so the form can refill after an error (React resets forms after an action). */
-const typed = (fd: FormData) =>
-  Object.fromEntries(HOST_FIELDS.map((k) => [k, String(fd.get(k) ?? "").slice(0, 200)])) as Partial<Record<HostField, string>>;
-
-export async function applyAsHost(_prev: HostState, fd: FormData): Promise<HostState> {
-  if (isBot(fd)) return { status: "done" };
-  const parsed = parseHostApplication(fd);
-  if (!parsed.ok) return { status: "error", message: "Check the highlighted fields.", errors: parsed.errors, values: typed(fd) };
-
+/**
+ * /hosts: anyone can become a rep on the spot. Same code rules as /admin
+ * (createRep). Bots get an error and nothing is saved.
+ */
+export async function signUpAsRep(_prev: RepSignupState, fd: FormData): Promise<RepSignupState> {
+  const values = { code: String(fd.get("code") ?? "").slice(0, 60), instagram: String(fd.get("instagram") ?? "").slice(0, 200) };
+  if (isBot(fd)) return { status: "error", message: "Something went wrong. Try again in a minute.", values };
+  const instagram = optionalInstagram(values.instagram);
+  if (instagram === false) return { status: "error", field: "instagram", message: "That Instagram username doesn't look right.", values };
   try {
-    const { error } = await createAdminClient().from("host_applications").insert(parsed.data);
-    if (error) throw error;
-    return { status: "done" };
+    const db = createAdminClient();
+    const rep = await createRep(db, values.code, instagram);
+    if (!rep.ok) return { status: "error", field: "code", message: rep.message, values };
+    await syncRepCode(db, rep.id); // HOST_CODES on + a token: make the Shopify discount
+    return { status: "done", code: rep.code, slug: rep.slug, token: rep.token };
   } catch (error) {
-    console.error("[host_applications]", error);
-    return { status: "error", message: "Something went wrong. Try again in a minute.", values: typed(fd) };
+    console.error("[signUpAsRep]", error);
+    return { status: "error", message: "Something went wrong. Try again in a minute.", values };
   }
 }
 
