@@ -11,3 +11,12 @@
 export function boxesLive(env: Record<string, string | undefined> = process.env): boolean {
   return env.BOXES_LIVE?.trim().toLowerCase() === "true";
 }
+
+/**
+ * Host discount codes. Off until launch: no codes are created in /admin and none
+ * show on host dashboards. Orders that do use a stored host code still count for
+ * that host (a code that exists in Shopify should never stop crediting its host).
+ */
+export function hostCodesLive(env: Record<string, string | undefined> = process.env): boolean {
+  return env.HOST_CODES?.trim().toLowerCase() === "true";
+}

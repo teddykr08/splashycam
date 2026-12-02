@@ -14,6 +14,8 @@ export function AddHostForm() {
           <strong>Added {state.name} · code {state.code}</strong>
           <span>Share link: {state.shareUrl}</span>
           <span>Their private dashboard (send only to them): {state.dashboardUrl}</span>
+          {state.discountCode && <span>Discount code: {state.discountCode}</span>}
+          {state.discountError && <span className="sc-error">Discount code not created: {state.discountError}</span>}
         </div>
       )}
       <form action={action} className="sc-admin__form">

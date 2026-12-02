@@ -18,10 +18,10 @@ export interface AdminData {
   waitlist: { email: string; created_at: string }[];
 }
 
-const HOST_COLS = "id, name, email, code, school, instagram, venmo_handle, boxes_enabled, game_starts_at, dashboard_token, ship_to, created_at";
+const HOST_COLS = "id, name, email, code, school, instagram, venmo_handle, boxes_enabled, game_starts_at, dashboard_token, discount_code, ship_to, created_at";
 const BOX_COLS = "id, host_id, status, opened_at, filled_at, shipped_at, delivered_at, tracking";
 const ORDER_COLS =
-  "id, shopify_order_id, host_id, box_id, shipping, units, buyer_name, buyer_email, ship_to, status, paid_cents, host_cut_cents, flag, pickup_code, handed_off_at, handoff_locked_at, buyer_response, shipped_at, tracking, payout_id, created_at";
+  "id, shopify_order_id, host_id, box_id, shipping, units, buyer_name, buyer_email, ship_to, status, paid_cents, host_cut_cents, flag, pickup_code, handed_off_at, handoff_locked_at, buyer_response, shipped_at, tracking, payout_id, attributed_by, discount_code, created_at";
 
 export async function loadAdminData(): Promise<AdminData> {
   const db = createAdminClient();

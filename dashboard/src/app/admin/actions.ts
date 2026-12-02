@@ -10,6 +10,8 @@ import { makeHostCode, owedByHost } from "@/lib/admin-view";
 import { parseEmail, parseInstagram } from "@/lib/launch";
 import { payoutWeekStart } from "@/lib/rules";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { hostCodesLive } from "@/lib/flags";
+import { ensureHostDiscount } from "@/lib/host-codes";
 
 const UNIQUE_VIOLATION = "23505";
 const done = () => revalidatePath("/admin");
@@ -92,7 +94,16 @@ export async function setUnitsMade(fd: FormData) {
 export type AddHostState =
   | { status: "idle" }
   | { status: "error"; message: string }
-  | { status: "done"; name: string; code: string; shareUrl: string; dashboardUrl: string };
+  | {
+      status: "done";
+      name: string;
+      code: string;
+      shareUrl: string;
+      dashboardUrl: string;
+      /** HOST_CODES on: their Shopify discount code, or why it couldn't be made. */
+      discountCode?: string;
+      discountError?: string;
+    };
 
 const SITE = "https://www.splashycam.shop";
 
@@ -141,9 +152,19 @@ export async function addHost(_prev: AddHostState, fd: FormData): Promise<AddHos
         ship_to: hasAddress ? addr : null,
         code,
       })
-      .select("code, dashboard_token")
+      .select("id, code, dashboard_token")
       .single();
     if (!error) {
+      // Approved → their discount code (only while HOST_CODES is on). A failure
+      // here doesn't undo the host; the hosts list offers "create code" again.
+      let discount: { discountCode?: string; discountError?: string } = {};
+      if (hostCodesLive()) {
+        const made = await ensureHostDiscount(db, data.id).catch((e: unknown) => ({
+          ok: false as const,
+          message: e instanceof Error ? e.message : "failed",
+        }));
+        discount = made.ok ? { discountCode: made.code } : { discountError: made.message };
+      }
       done();
       return {
         status: "done",
@@ -151,6 +172,7 @@ export async function addHost(_prev: AddHostState, fd: FormData): Promise<AddHos
         code: data.code,
         shareUrl: `${SITE}/?host=${data.code}`,
         dashboardUrl: `${SITE}/h/${data.dashboard_token}`,
+        ...discount,
       };
     }
     if (error.code !== UNIQUE_VIOLATION) {
@@ -229,5 +251,14 @@ export async function unlockHandoff(orderId: string) {
       .update({ handoff_locked_at: null, handoff_wrong_count: 0, handoff_wrong_since: null, flag: flag || null })
       .eq("id", orderId),
   );
+  done();
+}
+
+/** Create a Shopify discount code for a host who doesn't have one (HOST_CODES on). */
+export async function createHostCode(hostId: string) {
+  await requireAdmin();
+  if (!hostCodesLive()) return;
+  const made = await ensureHostDiscount(createAdminClient(), hostId);
+  if (!made.ok) console.error("[createHostCode]", hostId, made.message);
   done();
 }

@@ -3,6 +3,7 @@
  * Shopify can deliver the same webhook more than once.
  */
 import { randomInt } from "node:crypto";
+import { attributeOrder } from "./attribution";
 import { boxesLive } from "./flags";
 import { BOX_FULL_AT, classifyOrder, generatePickupCode, hostCutCents, orderPriceCents } from "./rules";
 import type { ParsedOrder } from "./shopify";
@@ -29,25 +30,45 @@ export async function recordOrder(db: Db, parsed: ParsedOrder): Promise<RecordRe
   if (existing.data) return { result: "duplicate" };
 
   const flags = [...parsed.flags];
-  let hostId: string | null = null;
-  let hostBoxesEnabled = true;
+
+  // Who gets credit: the host link (cart attribute) and/or a host discount code.
+  // One host at most, counted once (attribution.attributeOrder).
+  const hostsById = new Map<string, { boxes_enabled: boolean }>();
+  let linkHostId: string | null = null;
   if (parsed.hostCode) {
     const host = await db.from("hosts").select("id, boxes_enabled").eq("code", parsed.hostCode).maybeSingle();
     if (host.error) throw host.error;
     if (host.data) {
-      hostId = host.data.id;
-      hostBoxesEnabled = host.data.boxes_enabled;
-    }
-    else flags.push("unknown_host_code");
+      linkHostId = host.data.id;
+      hostsById.set(host.data.id, host.data);
+    } else flags.push("unknown_host_code");
   }
+  let codeHostId: string | null = null;
+  let hostDiscountCode: string | null = null;
+  if (parsed.discountCodes.length) {
+    const coded = await db.from("hosts").select("id, boxes_enabled, discount_code").in("discount_code", parsed.discountCodes);
+    if (coded.error) throw coded.error;
+    const match = coded.data?.[0];
+    if (match) {
+      codeHostId = match.id;
+      hostDiscountCode = match.discount_code;
+      hostsById.set(match.id, match);
+    }
+    // A discount that isn't a host code: worth a look (price will be off too).
+    if (parsed.discountCodes.some((c) => !coded.data?.some((h) => h.discount_code === c))) flags.push("other_discount");
+  }
+  const attribution = attributeOrder(linkHostId, codeHostId);
+  if (attribution.flag) flags.push(attribution.flag);
+  const hostId = attribution.hostId;
+  const hostBoxesEnabled = hostId ? (hostsById.get(hostId)?.boxes_enabled ?? true) : true;
 
   const classified = classifyOrder(parsed.delivery, hostId !== null, hostBoxesEnabled, boxesLive());
   const shipping = classified.shipping;
   if (classified.flag) flags.push(classified.flag);
 
-  // Paid amount should be quantity × unit price; anything else (old variant prices,
-  // discount codes) is worth a look.
-  if (parsed.paidCents !== orderPriceCents(parsed.units, parsed.delivery)) flags.push("unexpected_price");
+  // Before discounts, the lines should cost quantity × unit price; anything else
+  // (old variant prices) is worth a look. Discounts are checked above.
+  if (parsed.listCents !== orderPriceCents(parsed.units, parsed.delivery)) flags.push("unexpected_price");
 
   const boxId = shipping === "box" ? await openBoxFor(db, hostId!) : null;
   const flag = flags.length ? flags.join(",") : null;
@@ -74,6 +95,8 @@ export async function recordOrder(db: Db, parsed: ParsedOrder): Promise<RecordRe
       // Recorded now, owed only once the units count as delivered (rules.unitStatus).
       host_cut_cents: hostCutCents(parsed.units, shipping, hostId !== null),
       pickup_code: pickupCode,
+      attributed_by: attribution.by,
+      discount_code: hostDiscountCode ?? parsed.discountCodes[0] ?? null,
       flag,
     })
       .select("id, pickup_code")

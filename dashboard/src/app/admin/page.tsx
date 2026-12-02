@@ -8,12 +8,14 @@ import {
   markBoxArrived,
   markBoxShipped,
   markPaid,
+  createHostCode,
   markSoloShipped,
   setBoxesEnabled,
   setUnitsMade,
   unlockHandoff,
 } from "./actions";
 import { isAdmin } from "@/lib/admin-auth";
+import { hostCodesLive } from "@/lib/flags";
 import { loadAdminData } from "@/lib/admin-data";
 import {
   buildShipQueue,
@@ -77,6 +79,7 @@ async function Admin({ searchParams }: { searchParams: PageProps<"/admin">["sear
   const schools = schoolOptions(data.hosts);
   const hostInstagrams = new Set(data.hosts.map((h) => h.instagram?.toLowerCase()).filter(Boolean));
   const reservedBySchool = reservationsBySchool(data.reservations);
+  const codesLive = hostCodesLive();
   const unmatched = unmatchedSchools(data.reservations, data.hosts);
   const flaggedCount = ordersForAdmin(data.hosts, data.boxes, data.orders, now).filter((v) => v.flags.length).length;
 
@@ -316,11 +319,19 @@ async function Admin({ searchParams }: { searchParams: PageProps<"/admin">["sear
               <strong>{h.school ?? "?"}</strong> · {h.name} · code {h.code}
               {h.instagram && <> · @{h.instagram}</>}
               {h.venmo_handle && <> · venmo @{h.venmo_handle}</>}
+              {h.discount_code && <> · discount {h.discount_code}</>}
               <br />
               <span className="sc-admin__small">
                 share: {SITE}/?host={h.code} · dashboard: {SITE}/h/{h.dashboard_token}
               </span>
             </div>
+            {codesLive && !h.discount_code && (
+              <form action={createHostCode.bind(null, h.id)}>
+                <button className="sc-btn sc-btn--sky" type="submit">
+                  Create discount code
+                </button>
+              </form>
+            )}
             <form action={setBoxesEnabled.bind(null, h.id, !h.boxes_enabled)}>
               <button className={`sc-btn${h.boxes_enabled ? "" : " sc-btn--sky"}`} type="submit">
                 {h.boxes_enabled ? "Boxes on · turn off" : "Boxes off · turn on"}
@@ -401,7 +412,18 @@ async function Admin({ searchParams }: { searchParams: PageProps<"/admin">["sear
                     <br />
                     <span className="sc-admin__small">{o.buyer_email}</span>
                   </td>
-                  <td>{s ?? NO_SCHOOL}</td>
+                  <td>
+                    {s ?? NO_SCHOOL}
+                    {o.attributed_by && (
+                      <>
+                        <br />
+                        <span className="sc-admin__small">
+                          via {o.attributed_by}
+                          {o.discount_code && ` · ${o.discount_code}`}
+                        </span>
+                      </>
+                    )}
+                  </td>
                   <td>
                     {o.units} × {o.shipping === "box" ? "box" : "solo"}
                   </td>

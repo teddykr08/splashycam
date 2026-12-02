@@ -1487,4 +1487,12 @@ body {
 
 .sc-total strong {
   font-size: 1.9rem;
+
+.sc-hostdash__code {
+  margin: 0;
+  font-family: var(--sc-display);
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
 }

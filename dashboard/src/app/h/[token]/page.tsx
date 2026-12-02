@@ -6,7 +6,8 @@ import { CopyLink } from "../_components/CopyLink";
 import { HandoffForm } from "../_components/HandoffForm";
 import { Logo } from "../../_components/Site";
 import { dollars } from "@/lib/host-dashboard";
-import { boxesLive } from "@/lib/flags";
+import { HOST_CODE_PERCENT } from "@/lib/attribution";
+import { boxesLive, hostCodesLive } from "@/lib/flags";
 import { loadHostDashboard } from "@/lib/host-data";
 import { SHOP_TIME_ZONE } from "@/lib/rules";
 
@@ -69,6 +70,19 @@ async function Dashboard({
         </p>
         <CopyLink url={shareUrl} />
       </section>
+
+      {hostCodesLive() && host.discount_code && (
+        <section className="sc-card sc-hostdash__card" aria-labelledby="code-title">
+          <h2 className="sc-hostdash__h" id="code-title">
+            your code
+          </h2>
+          <p className="sc-hostdash__code">{host.discount_code}</p>
+          <p className="sc-hint">
+            {HOST_CODE_PERCENT}% off for your players at checkout. Orders with your code count for you, same as your
+            link (never twice).
+          </p>
+        </section>
+      )}
 
       <div className="sc-card sc-stat sc-hostdash__reserved">
         <span className="sc-stat__label">

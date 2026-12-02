@@ -11,6 +11,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Delivery } from "./rules";
+import { normalizeDiscountCodes } from "./attribution";
 import { HOST_ATTRIBUTE, HOST_CODE, VARIANT_TITLES } from "./variants";
 
 export { HOST_ATTRIBUTE };
@@ -58,6 +59,9 @@ export interface ShopifyOrder {
   contact_email?: string | null;
   current_subtotal_price?: string | null;
   subtotal_price?: string | null;
+  /** Line items before discounts. */
+  total_line_items_price?: string | null;
+  discount_codes?: { code?: string | null }[] | null;
   note_attributes?: NameValue[] | null;
   customer?: { first_name?: string | null; last_name?: string | null; email?: string | null } | null;
   shipping_address?: ShopifyAddress | null;
@@ -73,7 +77,11 @@ export interface ParsedOrder {
   units: number;
   delivery: Delivery;
   hostCode: string | null;
+  /** Discount codes used at checkout, uppercased (a host code among them credits that host). */
+  discountCodes: string[];
   paidCents: number;
+  /** Before discounts: quantity × unit price if nothing's off. */
+  listCents: number;
   buyerName: string;
   buyerEmail: string;
   shipTo: ShopifyAddress | null;
@@ -129,7 +137,9 @@ export function parseOrder(order: ShopifyOrder): ParsedOrder | null {
     units: variant!.pack * quantity,
     delivery: variant!.delivery,
     hostCode,
+    discountCodes: normalizeDiscountCodes((order.discount_codes ?? []).map((d) => d?.code)),
     paidCents: toCents(order.current_subtotal_price ?? order.subtotal_price),
+    listCents: toCents(order.total_line_items_price ?? order.current_subtotal_price ?? order.subtotal_price),
     buyerName: name,
     buyerEmail: order.email || order.contact_email || order.customer?.email || "",
     shipTo: ship,

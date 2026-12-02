@@ -19,13 +19,14 @@ export interface DashboardHost {
   school: string | null;
   game_starts_at: string | null;
   boxes_enabled: boolean;
+  discount_code: string | null;
 }
 
 export async function findHostByToken(token: string): Promise<DashboardHost | null> {
   if (!TOKEN.test(token)) return null;
   const { data, error } = await createAdminClient()
     .from("hosts")
-    .select("id, name, code, school, game_starts_at, boxes_enabled")
+    .select("id, name, code, school, game_starts_at, boxes_enabled, discount_code")
     .eq("dashboard_token", token)
     .maybeSingle();
   if (error) throw error;

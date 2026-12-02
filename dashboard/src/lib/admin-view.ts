@@ -16,6 +16,7 @@ export interface AdminHost {
   boxes_enabled: boolean;
   game_starts_at: string | null;
   dashboard_token: string;
+  discount_code: string | null;
   ship_to: unknown;
   created_at: string;
 }
@@ -52,6 +53,8 @@ export interface AdminOrder {
   shipped_at: string | null;
   tracking: string | null;
   payout_id: string | null;
+  attributed_by: string | null;
+  discount_code: string | null;
   created_at: string;
 }
 

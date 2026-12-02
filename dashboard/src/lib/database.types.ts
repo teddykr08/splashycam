@@ -211,6 +211,8 @@ export type Database = {
       hosts: {
         Row: {
           boxes_enabled: boolean;
+          discount_code: string | null;
+          shopify_discount_id: string | null;
           school: string | null;
           instagram: string | null;
           dashboard_token: string;
@@ -226,6 +228,8 @@ export type Database = {
         };
         Insert: {
           boxes_enabled?: boolean;
+          discount_code?: string | null;
+          shopify_discount_id?: string | null;
           school?: string | null;
           instagram?: string | null;
           dashboard_token?: string;
@@ -241,6 +245,8 @@ export type Database = {
         };
         Update: {
           boxes_enabled?: boolean;
+          discount_code?: string | null;
+          shopify_discount_id?: string | null;
           school?: string | null;
           instagram?: string | null;
           dashboard_token?: string;
@@ -258,6 +264,8 @@ export type Database = {
       };
       orders: {
         Row: {
+          attributed_by: string | null;
+          discount_code: string | null;
           tracking: string | null;
           handoff_locked_at: string | null;
           handoff_wrong_count: number;
@@ -285,6 +293,8 @@ export type Database = {
           units: number;
         };
         Insert: {
+          attributed_by?: string | null;
+          discount_code?: string | null;
           tracking?: string | null;
           handoff_locked_at?: string | null;
           handoff_wrong_count?: number;
@@ -312,6 +322,8 @@ export type Database = {
           units: number;
         };
         Update: {
+          attributed_by?: string | null;
+          discount_code?: string | null;
           tracking?: string | null;
           handoff_locked_at?: string | null;
           handoff_wrong_count?: number;
