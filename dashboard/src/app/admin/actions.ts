@@ -7,14 +7,14 @@ import { redirect } from "next/navigation";
 import { requireAdmin, signIn, signOut } from "@/lib/admin-auth";
 import { makeHostCode } from "@/lib/admin-view";
 import { hostCodesLive } from "@/lib/flags";
-import { syncShopifyDiscount } from "@/lib/host-codes";
+import { shopifyCodesConfigured, syncShopifyDiscount } from "@/lib/host-codes";
 import { parseRepCode, parseSlug, recordPayout, RESERVED_SLUGS } from "@/lib/reps";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const UNIQUE_VIOLATION = "23505";
 const done = () => revalidatePath("/admin");
 const text = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
-const SLUG_HELP = "Slug: 2-40 lowercase letters, numbers or dashes (not a page name like buy or hosts).";
+const SLUG_HELP = "Slug: 2-40 lowercase letters, numbers or dashes (not a page name like buy or admin).";
 const CODE_HELP = "Code: 2-30 letters, numbers, - or _.";
 
 // ---------------------------------------------------------------- session
@@ -37,9 +37,12 @@ export async function logout() {
 
 // ---------------------------------------------------------------- reps
 
-/** Shopify discount for the rep's code (HOST_CODES on). Failures leave it "not in Shopify". */
+/**
+ * Shopify discount for the rep's code, only with HOST_CODES on and an Admin API
+ * token set; otherwise the code text is just saved. Never blocks saving.
+ */
 async function syncCode(hostId: string): Promise<string | null> {
-  if (!hostCodesLive()) return null;
+  if (!hostCodesLive() || !shopifyCodesConfigured()) return null;
   const made = await syncShopifyDiscount(createAdminClient(), hostId).catch((e: unknown) => ({
     ok: false as const,
     message: e instanceof Error ? e.message : "failed",

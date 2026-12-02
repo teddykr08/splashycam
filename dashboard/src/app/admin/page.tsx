@@ -6,14 +6,17 @@ import { AddRepForm } from "./AddRepForm";
 import { logout, markPaid, setCode, setSlug } from "./actions";
 import { isAdmin } from "@/lib/admin-auth";
 import { hostCodesLive } from "@/lib/flags";
+import { shopifyCodesConfigured } from "@/lib/host-codes";
 import { loadRepRows, type RepRow } from "@/lib/reps";
+import { SHOP_TIME_ZONE } from "@/lib/rules";
 import { priceText } from "@/lib/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = { title: "Admin · Splashy Cam", robots: { index: false, follow: false } };
 
-// One job: reps. Add one at the top; one row each below with their link, code,
-// visits, orders, units, what they're owed and what's been paid.
+// Reps: add one at the top; one row each below with their link, code, visits,
+// orders, units, what they're owed and what's been paid. Under it, read-only:
+// rep applications (from /hosts) and reservations/waitlist.
 export default function AdminPage() {
   return (
     <main className="sc-admin">
@@ -27,7 +30,22 @@ export default function AdminPage() {
 async function Admin() {
   if (!(await isAdmin())) redirect("/admin/login");
   await connection(); // always fresh
-  const rows = await loadRepRows(createAdminClient());
+  const db = createAdminClient();
+  const [rows, applications, reservations, waitlist] = await Promise.all([
+    loadRepRows(db),
+    db
+      .from("host_applications")
+      .select("id, name, instagram, email, school, player_count, game_starts_on, game_ends_on, created_at")
+      .order("created_at", { ascending: false }),
+    db.from("reservations").select("id, name, instagram, email, school, host_code, created_at").order("created_at", { ascending: false }),
+    db.from("waitlist").select("id, email, created_at").order("created_at", { ascending: false }),
+  ]);
+  for (const r of [applications, reservations, waitlist]) if (r.error) throw r.error;
+  // Reservations and the old email waitlist, newest first, in one list.
+  const signups = [
+    ...(reservations.data ?? []).map((r) => ({ ...r, kind: "reservation" as const })),
+    ...(waitlist.data ?? []).map((w) => ({ ...w, kind: "waitlist" as const, name: null, instagram: null, school: null, host_code: null })),
+  ].sort((a, b) => b.created_at.localeCompare(a.created_at));
   return (
     <div className="sc-admin__wrap">
       <div className="sc-admin__top">
@@ -39,10 +57,88 @@ async function Admin() {
         </form>
       </div>
       <AddRepForm />
-      <RepTable rows={rows} codesLive={hostCodesLive()} />
+      <RepTable rows={rows} codesLive={hostCodesLive() && shopifyCodesConfigured()} />
+
+      <section className="sc-admin__section">
+        <h2>Rep applications ({applications.data?.length ?? 0})</h2>
+        {applications.data?.length ? (
+          <div className="sc-admin__table">
+            <table>
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Name</th>
+                  <th>Instagram</th>
+                  <th>Email</th>
+                  <th>School</th>
+                  <th>Players</th>
+                  <th>Game</th>
+                </tr>
+              </thead>
+              <tbody>
+                {applications.data.map((a) => (
+                  <tr key={a.id}>
+                    <td>{when(a.created_at)}</td>
+                    <td>{a.name}</td>
+                    <td>@{a.instagram}</td>
+                    <td>{a.email}</td>
+                    <td>{a.school}</td>
+                    <td>{a.player_count}</td>
+                    <td>
+                      {a.game_starts_on}
+                      {a.game_ends_on && ` → ${a.game_ends_on}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="sc-admin__line">None yet.</p>
+        )}
+      </section>
+
+      <section className="sc-admin__section">
+        <h2>Reservations &amp; waitlist ({signups.length})</h2>
+        {signups.length ? (
+          <div className="sc-admin__table">
+            <table>
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Name</th>
+                  <th>Instagram</th>
+                  <th>Email</th>
+                  <th>School</th>
+                  <th>Via rep</th>
+                </tr>
+              </thead>
+              <tbody>
+                {signups.map((s) => (
+                  <tr key={`${s.kind}-${s.id}`}>
+                    <td>{when(s.created_at)}</td>
+                    <td>{s.name ?? <span className="sc-admin__small">email waitlist</span>}</td>
+                    <td>{s.instagram && `@${s.instagram}`}</td>
+                    <td>{s.email}</td>
+                    <td>{s.school}</td>
+                    <td>{s.host_code}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="sc-admin__line">None yet.</p>
+        )}
+      </section>
     </div>
   );
 }
+
+const when = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: SHOP_TIME_ZONE, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(
+    new Date(iso),
+  );
 
 function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
   if (!rows.length) return <p className="sc-text">No reps yet.</p>;

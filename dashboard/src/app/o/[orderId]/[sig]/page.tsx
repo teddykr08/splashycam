@@ -38,7 +38,7 @@ const day = (value: string) =>
   }).format(new Date(value.length === 10 ? `${value}T12:00:00Z` : value));
 
 function statusLine(v: BuyerView): string {
-  const host = v.hostFirstName ?? "your host";
+  const host = v.hostFirstName ?? "your rep";
   switch (v.stage) {
     case "cancelled":
       return "This order was cancelled.";
@@ -84,7 +84,7 @@ async function BuyerOrder({ params }: { params: PageProps<"/o/[orderId]/[sig]">[
             your pickup code
           </h2>
           <p className="sc-pickup__code">{v.pickupCode}</p>
-          <p className="sc-hint">Show this to {v.hostFirstName ?? "your host"} when you pick up your mount.</p>
+          <p className="sc-hint">Show this to {v.hostFirstName ?? "your rep"} when you pick up your mount.</p>
         </section>
       )}
 

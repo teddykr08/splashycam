@@ -73,7 +73,7 @@ export function Footer() {
       <nav className="sc-footer__nav" aria-label="Site">
         <Link href="/">home</Link>
         <span aria-hidden="true">·</span>
-        <Link href="/hosts">become an affiliate</Link>
+        <Link href="/hosts">become a rep</Link>
       </nav>
       <p className="sc-footer__copy">&copy; 2026 Splashy Cam</p>
     </footer>

@@ -10,9 +10,10 @@ import { HOST_CODE_OFF_CENTS } from "@/lib/attribution";
 import { priceText } from "@/lib/store";
 import { boxesLive, hostCodesLive } from "@/lib/flags";
 import { loadHostDashboard } from "@/lib/host-data";
-import { SHOP_TIME_ZONE } from "@/lib/rules";
+import { repLink } from "@/lib/reps";
+import { HOST_CUT_CENTS, SHOP_TIME_ZONE } from "@/lib/rules";
 
-// A host's private dashboard. The token in the URL is the only key: never
+// A rep's private dashboard. The token in the URL is the only key: never
 // indexed, never linked from anywhere public.
 export const metadata: Metadata = {
   title: "Your Splashy Cam dashboard",
@@ -50,8 +51,8 @@ async function Dashboard({
   const { token } = await params;
   const data = await loadHostDashboard(token);
   if (!data) notFound();
-  const { host, dashboard, reservations } = data;
-  const shareUrl = `${SITE}/?host=${encodeURIComponent(host.code)}`;
+  const { host, dashboard, reservations, money } = data;
+  const shareUrl = host.slug ? repLink(host.slug) : `${SITE}/?host=${encodeURIComponent(host.code)}`;
   const box = dashboard.openBox;
   const live = boxesLive(); // School boxes hidden for launch
 
@@ -101,24 +102,21 @@ async function Dashboard({
 
       <section className="sc-hostdash__money" aria-label="Your earnings">
         <div className="sc-card sc-stat">
-          <span className="sc-stat__label">earned so far</span>
+          <span className="sc-stat__label">owed</span>
           <strong className="sc-stat__num">
-            {dollars(dashboard.earnedCents)}
+            {dollars(money.owedCents)}
           </strong>
         </div>
         <div className="sc-card sc-stat">
           <span className="sc-stat__label">paid out</span>
           <strong className="sc-stat__num">
-            {dollars(dashboard.paidCents)}
+            {dollars(money.paidCents)}
           </strong>
         </div>
       </section>
-      {dashboard.pendingCents > 0 && (
-        <p className="sc-hint sc-hostdash__pending">
-          + {dollars(dashboard.pendingCents)} more once those orders are{" "}
-          {live ? "handed off" : "delivered"}.
-        </p>
-      )}
+      <p className="sc-hint sc-hostdash__pending">
+        {priceText(HOST_CUT_CENTS.alone)} for every unit sold through your link or code. Cancelled orders don&apos;t count.
+      </p>
 
       {!live ? null : host.boxes_enabled ? (
         <section

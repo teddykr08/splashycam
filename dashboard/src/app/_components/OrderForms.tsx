@@ -199,6 +199,7 @@ export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delive
       <button className="sc-btn sc-btn--wide sc-buynow sc-buynow--checkout" type="submit" disabled={pending}>
         {pending ? "One sec…" : `Checkout · ${total}`}
       </button>
+      {!visit.discountCode && <p className="sc-hint sc-codehint">have a rep code? enter it at checkout before you pay.</p>}
     </form>
   );
 }

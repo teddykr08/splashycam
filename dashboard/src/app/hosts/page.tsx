@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { Clip, Footer, INSTAGRAM, Logo } from "../_components/Site";
 import { HostForm } from "../_components/HostForm";
 
-// /hosts is the public affiliate signup. (/host is reserved for the future host dashboard.)
+// /hosts is the public rep signup (the URL stays /hosts; the word on the page is "rep").
 // Keep the copy vague: no percentages, prices, payout methods, boxes, discounts or pot.
-const TITLE = "Become a Splashy Cam affiliate";
+const TITLE = "Be the Splashy Cam rep at your school";
 const DESCRIPTION = "Run your school's Senior Assassin game? Get a cut of every sale you bring in. Free to join.";
 export const metadata: Metadata = {
   title: TITLE,
@@ -49,7 +49,7 @@ export default function HostsPage() {
             </ul>
 
             <h1 className="sc-title sc-pitch">Run your school&apos;s Senior Assassin game?</h1>
-            <p className="sc-hosts__sub">Become a Splashy Cam affiliate.</p>
+            <p className="sc-hosts__sub">Be the Splashy Cam rep at your school.</p>
             <p className="sc-text sc-hosts__lead">
               You&apos;re the most direct line to your players. Get a cut of every sale you bring in, plus more ways to earn
               down the line. You get out of it as much as you put in.

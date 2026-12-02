@@ -5,6 +5,7 @@
  */
 import { buildHostDashboard, type HostDashboard } from "./host-dashboard";
 import { schoolKey } from "./launch";
+import { buildRepRows, type RepHost } from "./reps";
 import type { HostForLink } from "./store";
 import { createAdminClient, type Db } from "./supabase/admin";
 import { parseHostCode } from "./variants";
@@ -20,13 +21,14 @@ export interface DashboardHost {
   game_starts_at: string | null;
   boxes_enabled: boolean;
   discount_code: string | null;
+  slug: string | null;
 }
 
 export async function findHostByToken(token: string): Promise<DashboardHost | null> {
   if (!TOKEN.test(token)) return null;
   const { data, error } = await createAdminClient()
     .from("hosts")
-    .select("id, name, code, school, game_starts_at, boxes_enabled, discount_code")
+    .select("id, name, code, school, game_starts_at, boxes_enabled, discount_code, slug")
     .eq("dashboard_token", token)
     .maybeSingle();
   if (error) throw error;
@@ -64,7 +66,7 @@ export async function countSchoolReservations(db: Db, host: Pick<DashboardHost, 
 
 export async function loadHostDashboard(
   token: string,
-): Promise<{ host: DashboardHost; dashboard: HostDashboard; reservations: number } | null> {
+): Promise<{ host: DashboardHost; dashboard: HostDashboard; reservations: number; money: { owedCents: number; paidCents: number } } | null> {
   const host = await findHostByToken(token);
   if (!host) return null;
 
@@ -72,10 +74,10 @@ export async function loadHostDashboard(
   const [orders, boxes, payouts, reservations] = await Promise.all([
     db
       .from("orders")
-      .select("id, buyer_name, units, shipping, status, box_id, pickup_code, handed_off_at, handoff_locked_at, buyer_response, host_cut_cents, shipped_at, created_at")
+      .select("id, host_id, buyer_name, units, shipping, status, box_id, pickup_code, handed_off_at, handoff_locked_at, buyer_response, host_cut_cents, shipped_at, attributed_by, created_at")
       .eq("host_id", host.id),
     db.from("boxes").select("id, status, opened_at, filled_at, delivered_at").eq("host_id", host.id),
-    db.from("payouts").select("amount_cents, paid_at").eq("host_id", host.id),
+    db.from("payouts").select("host_id, amount_cents, paid_at").eq("host_id", host.id),
     countSchoolReservations(db, host),
   ]);
   for (const r of [orders, boxes, payouts]) if (r.error) throw r.error;
@@ -84,5 +86,9 @@ export async function loadHostDashboard(
     host,
     dashboard: buildHostDashboard(host, orders.data ?? [], boxes.data ?? [], payouts.data ?? [], new Date()),
     reservations,
+    // Same numbers as /admin: units × $2.50 (cancelled orders excluded), and payouts.
+    money: (({ owedCents, paidCents }) => ({ owedCents, paidCents }))(
+      buildRepRows([{ id: host.id } as RepHost], orders.data ?? [], payouts.data ?? [])[0],
+    ),
   };
 }

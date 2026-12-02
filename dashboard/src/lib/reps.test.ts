@@ -158,10 +158,16 @@ describe("rep code in Shopify (HOST_CODES on)", () => {
     expect(tables.hosts[0].shopify_discount_id).toBe("gid://existing");
   });
 
-  it("without Admin API credentials it says so and changes nothing", async () => {
+  it("no Admin API token: never calls Shopify, saving just keeps the code text", async () => {
     const tables: Record<string, Row[]> = { hosts: [{ ...ONT }] };
-    const r = await syncShopifyDiscount(fakeDb(tables), "h1", { SHOPIFY_STORE_DOMAIN: "new-store.myshopify.com" }, fetchFrom([]));
-    expect(r.ok).toBe(false);
-    expect(tables.hosts[0].shopify_discount_id).toBeNull();
+    let called = false;
+    const f = (async () => {
+      called = true;
+      return new Response("{}");
+    }) as unknown as typeof fetch;
+    const r = await syncShopifyDiscount(fakeDb(tables), "h1", { SHOPIFY_STORE_DOMAIN: "new-store.myshopify.com", SHOPIFY_VARIANT_SHIP_TO_ME: "222" }, f);
+    expect(r).toEqual({ ok: true, skipped: true });
+    expect(called).toBe(false);
+    expect(tables.hosts[0]).toMatchObject({ discount_code: "ONTARIO", shopify_discount_id: null });
   });
 });

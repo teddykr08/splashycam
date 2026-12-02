@@ -1,14 +1,20 @@
 /**
  * Server-only: make sure a rep's discount code (typed in /admin) exists in
  * Shopify as "$2 off Ship to me", and remember its Shopify id. Only while
- * HOST_CODES is on. A code that's already in Shopify (made by hand) is adopted.
- * Until it has an id, /admin shows the code as "not in Shopify" and saving the
- * row again retries.
+ * HOST_CODES is on AND Admin API credentials are set. Without credentials it
+ * does nothing (codes are made by hand in Shopify; the code text is all we
+ * need). A code that's already in Shopify is adopted.
  */
 import { createHostDiscount, findDiscountIdByCode, readAdminConfig } from "./shopify-admin";
 import type { Db } from "./supabase/admin";
 
-export type SyncCodeResult = { ok: true } | { ok: false; message: string };
+/** True when an Admin API token (or client id + secret) for the store is set. */
+export function shopifyCodesConfigured(env: Record<string, string | undefined> = process.env): boolean {
+  return readAdminConfig(env).ok;
+}
+
+
+export type SyncCodeResult = { ok: true; skipped?: true } | { ok: false; message: string };
 
 export async function syncShopifyDiscount(
   db: Db,
@@ -16,13 +22,13 @@ export async function syncShopifyDiscount(
   env: Record<string, string | undefined> = process.env,
   fetchImpl: typeof fetch = fetch,
 ): Promise<SyncCodeResult> {
+  const admin = readAdminConfig(env);
+  if (!admin.ok) return { ok: true, skipped: true }; // no token: never call Shopify
   const host = await db.from("hosts").select("id, name, code, discount_code, shopify_discount_id").eq("id", hostId).single();
   if (host.error) throw host.error;
   const code = host.data.discount_code;
   if (!code || host.data.shopify_discount_id) return { ok: true };
 
-  const admin = readAdminConfig(env);
-  if (!admin.ok) return { ok: false, message: admin.reason };
   const variantId = env.SHOPIFY_VARIANT_SHIP_TO_ME?.trim() ?? "";
   if (!/^\d+$/.test(variantId)) return { ok: false, message: "SHOPIFY_VARIANT_SHIP_TO_ME isn't set" };
 

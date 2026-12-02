@@ -21,14 +21,14 @@ type SearchParams = PageProps<"/">["searchParams"];
 
 // "/" is the whole store: one product. "Buy now" opens /buy (quantity + checkout).
 // Sold out: the reservation form is the waitlist. Store closed (STORE_OPEN off):
-// free reservations, and no prices anywhere. Affiliates have their own page at /hosts.
+// free reservations, and no prices anywhere. Reps sign up at /hosts.
 export default function ProductPage({ searchParams }: PageProps<"/">) {
   const spin = spin360("auto");
   const clip = clipSrc();
   return (
     <>
       <Link href="/hosts" className="sc-topbar">
-        Want to be part of something and make some money? <strong>Become an affiliate</strong> <span aria-hidden="true">→</span>
+        <strong>be the splashy cam rep at your school</strong> <span aria-hidden="true">→</span>
       </Link>
       <main>
         <section className="sc-section sc-hero sc-hero--sell">
