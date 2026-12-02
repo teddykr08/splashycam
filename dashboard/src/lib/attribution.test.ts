@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { attributeOrder, discountCodeFor, normalizeDiscountCodes } from "./attribution";
+import { attributeOrder, normalizeDiscountCodes } from "./attribution";
 import { recordOrder } from "./orders";
 import { parseOrder, type ShopifyOrder } from "./shopify";
-import type { Db } from "./supabase/admin";
+import { fakeDb, type Row } from "./testing/fake-db";
 
 describe("attributeOrder", () => {
   it("link only → that host, via link", () => {
@@ -23,65 +23,13 @@ describe("attributeOrder", () => {
 });
 
 describe("discount codes", () => {
-  it("host code = Instagram handle in caps, no dots; host code when there's no handle", () => {
-    expect(discountCodeFor({ instagram: "mvh.assassin.2027", code: "MVH-7KX" })).toBe("MVHASSASSIN2027");
-    expect(discountCodeFor({ instagram: "wv27_seniors", code: "WV-7KX" })).toBe("WV27_SENIORS");
-    expect(discountCodeFor({ instagram: null, code: "LINCOLN-7KX" })).toBe("LINCOLN-7KX");
-    expect(discountCodeFor({ instagram: "mvh.assassin.2027", code: "X" }, "42")).toBe("MVHASSASSIN202742");
-    expect(discountCodeFor({ instagram: "a".repeat(30), code: "X" }, "42")).toHaveLength(30);
-  });
   it("codes typed at checkout are uppercased and de-duplicated", () => {
     expect(normalizeDiscountCodes([" mvhassassin2027 ", "MVHASSASSIN2027", "", null, "bad code!"])).toEqual(["MVHASSASSIN2027"]);
   });
 });
 
 // ---------------------------------------------------------------- webhook path
-// recordOrder against a tiny in-memory stand-in for the Supabase client: just the
-// query shapes recordOrder uses (eq / in / is, maybeSingle / single, insert).
-type Row = Record<string, unknown>;
-function fakeDb(tables: Record<string, Row[]>): Db {
-  class Query implements PromiseLike<{ data: unknown; error: null }> {
-    private filters: ((r: Row) => boolean)[] = [];
-    private toInsert: Row | null = null;
-    constructor(private table: string) {}
-    select() {
-      return this;
-    }
-    eq(col: string, v: unknown) {
-      this.filters.push((r) => r[col] === v);
-      return this;
-    }
-    in(col: string, vs: unknown[]) {
-      this.filters.push((r) => vs.includes(r[col]));
-      return this;
-    }
-    is(col: string, v: unknown) {
-      this.filters.push((r) => (r[col] ?? null) === v);
-      return this;
-    }
-    insert(row: Row) {
-      this.toInsert = { id: `${this.table}-${(tables[this.table] ??= []).length + 1}`, ...row };
-      return this;
-    }
-    private rows() {
-      if (this.toInsert) {
-        tables[this.table].push(this.toInsert);
-        return [this.toInsert];
-      }
-      return (tables[this.table] ?? []).filter((r) => this.filters.every((f) => f(r)));
-    }
-    maybeSingle() {
-      return Promise.resolve({ data: this.rows()[0] ?? null, error: null });
-    }
-    single() {
-      return this.maybeSingle();
-    }
-    then<A, B>(ok?: ((v: { data: unknown; error: null }) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null) {
-      return Promise.resolve({ data: this.rows(), error: null as null }).then(ok, bad);
-    }
-  }
-  return { from: (t: string) => new Query(t) } as unknown as Db;
-}
+// recordOrder against the in-memory Supabase stand-in (testing/fake-db.ts).
 
 const order = (id: number, opts: { link?: string; codes?: string[]; quantity?: number; subtotal?: string }): ShopifyOrder => {
   const quantity = opts.quantity ?? 1;
@@ -117,26 +65,26 @@ describe("recordOrder attribution (link only, code only, both)", () => {
     expect(saved(1)).toMatchObject({ host_id: "h1", attributed_by: "link", discount_code: null, host_cut_cents: 500, flag: null });
   });
 
-  it("code only: credited to the code's host; 10% off isn't an unexpected price", async () => {
-    await record(order(2, { codes: ["mvhassassin2027"], subtotal: "17.09" }));
+  it("code only: credited to the code's host; $2 off isn't an unexpected price", async () => {
+    await record(order(2, { codes: ["mvhassassin2027"], subtotal: "16.99" }));
     expect(saved(2)).toMatchObject({
       host_id: "h1",
       attributed_by: "code",
       discount_code: "MVHASSASSIN2027",
       host_cut_cents: 250,
-      paid_cents: 1709,
+      paid_cents: 1699,
       flag: null,
     });
   });
 
   it("both, same host: one order, one cut, via both", async () => {
-    await record(order(3, { link: "LINCOLN-7KX", codes: ["MVHASSASSIN2027"], subtotal: "17.09" }));
+    await record(order(3, { link: "LINCOLN-7KX", codes: ["MVHASSASSIN2027"], subtotal: "16.99" }));
     expect(tables.orders).toHaveLength(1);
     expect(saved(3)).toMatchObject({ host_id: "h1", attributed_by: "both", host_cut_cents: 250, flag: null });
   });
 
   it("both, different hosts: the link's host only, flagged host_conflict", async () => {
-    await record(order(4, { link: "LINCOLN-7KX", codes: ["WV27SENIORS"], subtotal: "17.09" }));
+    await record(order(4, { link: "LINCOLN-7KX", codes: ["WV27SENIORS"], subtotal: "16.99" }));
     expect(tables.orders).toHaveLength(1);
     expect(saved(4)).toMatchObject({ host_id: "h1", attributed_by: "link", host_cut_cents: 250, flag: "host_conflict" });
   });

@@ -78,14 +78,22 @@ export function readStoreConfig(env: Record<string, string | undefined>, boxesLi
 }
 
 /**
- * https://<domain>/cart/<variantId>:<quantity>?attributes[host]=<CODE>
- * Shopify builds a cart with that line and the "host" cart attribute (which the
- * order webhook reads from note_attributes) and goes straight to checkout.
+ * https://<domain>/cart/<variantId>:<quantity>?discount=<CODE>&attributes[host]=<HOST>
+ * Shopify builds a cart with that line, applies the rep's discount code, sets the
+ * "host" cart attribute (which the order webhook reads from note_attributes) and
+ * goes straight to checkout.
  */
-export function cartPermalink(config: StoreConfig, delivery: Delivery, quantity: number, hostCode: string | null): string {
+export function cartPermalink(
+  config: StoreConfig,
+  delivery: Delivery,
+  quantity: number,
+  hostCode: string | null,
+  discountCode: string | null = null,
+): string {
   const variant = config.variants[delivery];
   if (!variant) throw new Error(`No variant configured for ${delivery}`);
   const url = new URL(`https://${config.domain}/cart/${variant}:${quantity}`);
+  if (discountCode) url.searchParams.set("discount", discountCode);
   if (hostCode) url.searchParams.set(`attributes[${HOST_ATTRIBUTE}]`, hostCode);
   return url.toString();
 }

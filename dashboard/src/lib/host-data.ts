@@ -34,12 +34,12 @@ export async function findHostByToken(token: string): Promise<DashboardHost | nu
 }
 
 /** The host behind a ?host= code on "/", or null for a missing/unknown code. */
-export async function findHostByCode(raw: unknown): Promise<(HostForLink & { id: string }) | null> {
+export async function findHostByCode(raw: unknown): Promise<(HostForLink & { id: string; discount_code: string | null }) | null> {
   const code = parseHostCode(raw);
   if (!code) return null;
   const { data, error } = await createAdminClient()
     .from("hosts")
-    .select("id, code, school, boxes_enabled")
+    .select("id, code, school, boxes_enabled, discount_code")
     .eq("code", code)
     .maybeSingle();
   if (error) throw error;

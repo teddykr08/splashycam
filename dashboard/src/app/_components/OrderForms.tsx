@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { reserve, startCheckout, type CheckoutState, type ReserveState } from "../actions";
 import type { ReservationField } from "@/lib/launch";
+import { HOST_CODE_OFF_CENTS } from "@/lib/attribution";
 import { UNIT_PRICE_CENTS, type Delivery } from "@/lib/rules";
 import { FIRST_DROP_NOTE, MAX_QUANTITY, priceText } from "@/lib/store";
 import { VARIANT_TITLES } from "@/lib/variants";
@@ -16,6 +17,8 @@ export interface Visit {
   school: string | null;
   /** School box only through a host link with boxes on (store.deliveryOptions). */
   options: Delivery[];
+  /** The rep's discount code, applied at checkout (HOST_CODES on), else null. */
+  discountCode: string | null;
 }
 
 const HINTS: Record<Delivery, string> = { box: "pick it up at school", alone: "mailed to you" };
@@ -137,7 +140,9 @@ export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delive
   const [state, action, pending] = useActionState(startCheckout, checkoutInitial);
   const [qty, setQty] = useState(1);
   const [picked, setPicked] = useState<Delivery | undefined>(visit.options.length === 1 ? visit.options[0] : undefined);
-  const unit = UNIT_PRICE_CENTS[picked ?? "alone"];
+  // The rep's code takes $2 off each Ship to me unit at checkout; show the same total here.
+  const off = visit.discountCode && (picked ?? "alone") === "alone" ? HOST_CODE_OFF_CENTS : 0;
+  const unit = UNIT_PRICE_CENTS[picked ?? "alone"] - off;
   const total = priceText(unit * qty);
   const clamp = (n: number) => Math.min(MAX_QUANTITY, Math.max(1, Math.round(n) || 1));
 
@@ -176,6 +181,11 @@ export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delive
           </button>
         </div>
       </div>
+      {off > 0 && (
+        <p className="sc-codeline">
+          code <strong>{visit.discountCode}</strong> applied: {priceText(off)} off each
+        </p>
+      )}
       <p className="sc-total" aria-live="polite">
         <span>Total</span>
         <strong>{total}</strong>

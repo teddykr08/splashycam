@@ -6,7 +6,8 @@ import { CopyLink } from "../_components/CopyLink";
 import { HandoffForm } from "../_components/HandoffForm";
 import { Logo } from "../../_components/Site";
 import { dollars } from "@/lib/host-dashboard";
-import { HOST_CODE_PERCENT } from "@/lib/attribution";
+import { HOST_CODE_OFF_CENTS } from "@/lib/attribution";
+import { priceText } from "@/lib/store";
 import { boxesLive, hostCodesLive } from "@/lib/flags";
 import { loadHostDashboard } from "@/lib/host-data";
 import { SHOP_TIME_ZONE } from "@/lib/rules";
@@ -78,7 +79,7 @@ async function Dashboard({
           </h2>
           <p className="sc-hostdash__code">{host.discount_code}</p>
           <p className="sc-hint">
-            {HOST_CODE_PERCENT}% off for your players at checkout. Orders with your code count for you, same as your
+            {priceText(HOST_CODE_OFF_CENTS)} off each for your players at checkout. Orders with your code count for you, same as your
             link (never twice).
           </p>
         </section>

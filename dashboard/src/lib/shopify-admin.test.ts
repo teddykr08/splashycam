@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { accessToken, clearTokenCache, createHostDiscount, DEFAULT_API_VERSION, readAdminConfig } from "./shopify-admin";
+import { accessToken, clearTokenCache, createHostDiscount, DEFAULT_API_VERSION, findDiscountIdByCode, readAdminConfig } from "./shopify-admin";
 
 const ENV = { SHOPIFY_STORE_DOMAIN: "new-store.myshopify.com", SHOPIFY_ADMIN_ACCESS_TOKEN: "shpat_test" };
 
@@ -33,7 +33,7 @@ describe("Shopify Admin config", () => {
 describe("creating a host discount", () => {
   beforeEach(clearTokenCache);
 
-  it("sends 10% off the Ship to me variant only, to the env's store", async () => {
+  it("sends $2 off each Ship to me unit only, to the env's store", async () => {
     const r = readAdminConfig(ENV);
     if (!r.ok) throw new Error(r.reason);
     const { impl, calls } = fakeFetch([created]);
@@ -53,7 +53,7 @@ describe("creating a host discount", () => {
       startsAt: "2027-01-01T00:00:00.000Z",
       context: { all: "ALL" },
       customerGets: {
-        value: { percentage: 0.1 },
+        value: { discountAmount: { amount: "2.00", appliesOnEachItem: true } },
         items: { products: { productVariantsToAdd: ["gid://shopify/ProductVariant/222"] } },
       },
       combinesWith: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: false },
@@ -79,5 +79,17 @@ describe("creating a host discount", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe("https://new-store.myshopify.com/admin/oauth/access_token");
     expect(String(calls[0].init.body)).toBe("grant_type=client_credentials&client_id=cid&client_secret=csecret");
+  });
+
+  it("finds the discount that already uses a code", async () => {
+    const r = readAdminConfig(ENV);
+    if (!r.ok) throw new Error(r.reason);
+    const { impl, calls } = fakeFetch([
+      { data: { codeDiscountNodeByCode: { id: "gid://shopify/DiscountCodeNode/5" } } },
+      { data: { codeDiscountNodeByCode: null } },
+    ]);
+    expect(await findDiscountIdByCode(r.config, "ONTARIO", impl)).toBe("gid://shopify/DiscountCodeNode/5");
+    expect(JSON.parse(String(calls[0].init.body)).variables).toEqual({ code: "ONTARIO" });
+    expect(await findDiscountIdByCode(r.config, "NOPE", impl)).toBeNull();
   });
 });

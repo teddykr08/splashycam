@@ -26,22 +26,11 @@ export function attributeOrder(linkHostId: string | null, codeHostId: string | n
   return { hostId: null, by: null, flag: null };
 }
 
-/** Host discount: percent off the Ship to me variant. */
-export const HOST_CODE_PERCENT = 10;
+/** A rep's discount code takes this much off each Ship to me unit. */
+export const HOST_CODE_OFF_CENTS = 200;
 
 /** What Shopify discount codes look like here: uppercase letters, digits, - and _. */
 export const DISCOUNT_CODE = /^[A-Z0-9_-]{2,30}$/;
-
-/**
- * A host's discount code: their Instagram handle in caps without dots
- * ("mvh.assassin.2027" → "MVHASSASSIN2027"), or their host code if they have no
- * handle. `suffix` is added when Shopify says the code is taken.
- */
-export function discountCodeFor(host: { instagram: string | null; code: string }, suffix = ""): string {
-  const base = (host.instagram ?? "").toUpperCase().replace(/[^A-Z0-9_]/g, "");
-  const chosen = base.length >= 2 ? base : host.code.toUpperCase().replace(/[^A-Z0-9_-]/g, "");
-  return chosen.slice(0, 30 - suffix.length) + suffix;
-}
 
 /** Codes as typed at checkout ("  lincoln-7kx ") → "LINCOLN-7KX"; junk dropped. */
 export function normalizeDiscountCodes(codes: unknown[]): string[] {

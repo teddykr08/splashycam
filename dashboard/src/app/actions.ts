@@ -5,7 +5,7 @@
  * with the service-role client; the browser never talks to Supabase directly.
  */
 import { redirect } from "next/navigation";
-import { boxesLive } from "@/lib/flags";
+import { boxesLive, hostCodesLive } from "@/lib/flags";
 import { checkSoldOut } from "@/lib/inventory";
 import { findHostByCode } from "@/lib/host-data";
 import {
@@ -119,5 +119,6 @@ export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise
   const delivery = options.length === 1 ? options[0] : options.includes(picked) ? picked : null;
   if (!delivery) return { status: "error", message: "Pick School box or Ship to me." };
 
-  redirect(cartPermalink(config, delivery, quantity, host?.code ?? null));
+  const discountCode = hostCodesLive() ? (host?.discount_code ?? null) : null;
+  redirect(cartPermalink(config, delivery, quantity, host?.code ?? null, discountCode));
 }

@@ -219,7 +219,9 @@ export type Database = {
           venmo_handle: string | null;
           code: string;
           created_at: string;
-          email: string;
+          email: string | null;
+          slug: string | null;
+          link_visits: number;
           game_starts_at: string | null;
           id: string;
           name: string;
@@ -236,7 +238,9 @@ export type Database = {
           venmo_handle?: string | null;
           code: string;
           created_at?: string;
-          email: string;
+          email?: string | null;
+          slug?: string | null;
+          link_visits?: number;
           game_starts_at?: string | null;
           id?: string;
           name: string;
@@ -253,7 +257,9 @@ export type Database = {
           venmo_handle?: string | null;
           code?: string;
           created_at?: string;
-          email?: string;
+          email?: string | null;
+          slug?: string | null;
+          link_visits?: number;
           game_starts_at?: string | null;
           id?: string;
           name?: string;
@@ -428,7 +434,9 @@ export type Database = {
         Relationships: [];
       };
     };
-    Functions: { [_ in never]: never };
+    Functions: {
+      count_link_visit: { Args: { p_slug: string }; Returns: string };
+    };
     Enums: {
       box_status: "open" | "shipped" | "expired";
       order_status: "waiting" | "charged" | "shipped" | "expired" | "cancelled";

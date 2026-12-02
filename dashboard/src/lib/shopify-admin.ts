@@ -13,7 +13,7 @@
  *
  * `fetchImpl` is injectable so shopify-admin.test.ts can check the exact requests.
  */
-import { HOST_CODE_PERCENT } from "./attribution";
+import { HOST_CODE_OFF_CENTS } from "./attribution";
 
 export const DEFAULT_API_VERSION = "2026-10";
 
@@ -110,7 +110,7 @@ export const CREATE_HOST_DISCOUNT = /* GraphQL */ `
   }
 `;
 
-/** The discountCodeBasicCreate input: N% off the Ship to me variant only, for everyone, no combining. */
+/** The discountCodeBasicCreate input: $2 off each Ship to me unit, for everyone, no combining. */
 export function hostDiscountInput(args: { code: string; hostName: string; hostCode: string; variantId: string; startsAt: Date }) {
   return {
     title: `Host ${args.hostName} (${args.hostCode})`,
@@ -118,7 +118,7 @@ export function hostDiscountInput(args: { code: string; hostName: string; hostCo
     startsAt: args.startsAt.toISOString(),
     context: { all: "ALL" },
     customerGets: {
-      value: { percentage: HOST_CODE_PERCENT / 100 },
+      value: { discountAmount: { amount: (HOST_CODE_OFF_CENTS / 100).toFixed(2), appliesOnEachItem: true } },
       items: { products: { productVariantsToAdd: [`gid://shopify/ProductVariant/${args.variantId}`] } },
     },
     combinesWith: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: false },
@@ -148,4 +148,19 @@ export async function createHostDiscount(
     };
   }
   return { ok: true, id: codeDiscountNode.id };
+}
+
+// codeDiscountNodeByCode(code: String!): DiscountCodeNode (case-insensitive).
+export const FIND_DISCOUNT_BY_CODE = /* GraphQL */ `
+  query FindDiscountByCode($code: String!) {
+    codeDiscountNodeByCode(code: $code) {
+      id
+    }
+  }
+`;
+
+/** The id of the discount that already uses this code, or null. */
+export async function findDiscountIdByCode(config: AdminConfig, code: string, fetchImpl: Fetch = fetch): Promise<string | null> {
+  const data = await adminGraphql<{ codeDiscountNodeByCode: { id: string } | null }>(config, FIND_DISCOUNT_BY_CODE, { code }, fetchImpl);
+  return data.codeDiscountNodeByCode?.id ?? null;
 }

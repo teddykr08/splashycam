@@ -28,7 +28,7 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
   return (
     <>
       <Link href="/hosts" className="sc-topbar">
-        Run your school&apos;s game? <strong>Become an affiliate</strong> <span aria-hidden="true">→</span>
+        Want to be part of something and make some money? <strong>Become an affiliate</strong> <span aria-hidden="true">→</span>
       </Link>
       <main>
         <section className="sc-section sc-hero sc-hero--sell">

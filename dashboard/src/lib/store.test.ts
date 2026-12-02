@@ -106,4 +106,13 @@ describe("store", () => {
     expect(FIRST_DROP_NOTE).toBe("first drop is limited");
     expect(FIRST_DROP_NOTE).not.toMatch(/\d/);
   });
+
+  it("rep checkout: their discount code and the host attribute ride on the cart link", () => {
+    const config = readStoreConfig(ENV, false)!;
+    const url = new URL(cartPermalink(config, "alone", 2, "ONT-7KX", "ONTARIO"));
+    expect(url.pathname).toBe("/cart/222:2");
+    expect(url.searchParams.get("discount")).toBe("ONTARIO");
+    expect(url.searchParams.get("attributes[host]")).toBe("ONT-7KX");
+    expect(new URL(cartPermalink(config, "alone", 1, "ONT-7KX")).searchParams.has("discount")).toBe(false);
+  });
 });
