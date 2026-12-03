@@ -39,7 +39,7 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
             <h1 className="sc-title sc-pitch sc-heroGrid__pitch">A phone mount for any water gun. Film your kills hands free.</h1>
             <div className="sc-heroGrid__visual">
               {spin ? (
-                <Spin360 src={spin.src} poster={spin.poster} title="Splashy Cam, spinning 360°" priority />
+                <Spin360 src={spin.src} poster={spin.poster} title="Splashy Cam, spinning 360°" drag priority />
               ) : (
                 <Clip />
               )}
