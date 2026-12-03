@@ -43,7 +43,7 @@ export const clipSrc = () => (inPublic(CLIP) ? `/${CLIP}` : null);
 /** The 360 viewer to embed, or null while its file isn't in public/360/. */
 export function spin360(kind: keyof typeof SPIN_FILES): { src: string; poster: string | null } | null {
   if (!inPublic(SPIN_FILES[kind])) return null;
-  const poster = SPIN_POSTERS.find(inPublic);
+  const poster = kind === "drag" ? "360/mount.webp" : SPIN_POSTERS.find(inPublic);
   return { src: `/${SPIN_FILES[kind]}`, poster: poster ? `/${poster}` : null };
 }
 
