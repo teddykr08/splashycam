@@ -19,13 +19,25 @@ gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw
 function buffer(target,data){gl.bindBuffer(target,gl.createBuffer());gl.bufferData(target,data,gl.STATIC_DRAW)}
 buffer(gl.ARRAY_BUFFER,new Uint8Array(bytes,0,2825284));buffer(gl.ELEMENT_ARRAY_BUFFER,new Uint8Array(bytes,2825284));
 [[3,gl.FLOAT,false,0],[3,gl.BYTE,true,12],[4,gl.UNSIGNED_BYTE,true,15],[2,gl.FLOAT,false,20]].forEach(([s,t,n,o],i)=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,s,t,n,28,o)});
-let yaw=-2.15,pitch=.28,id=null,x,y;
+const initialYaw=-2.15, initialPitch=.28;
+let yaw=initialYaw,pitch=initialPitch,id=null,x,y;
+let restartTimer;
+let autoResume=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+function scheduleRestart(){
+ clearTimeout(restartTimer);
+ if(autoResume) restartTimer=setTimeout(()=>{
+  yaw=initialYaw;pitch=initialPitch;draw();setSpin(true);
+ },3000);
+}
 function draw(){let a=Math.cos(yaw),b=Math.sin(yaw),d=Math.cos(pitch),e=Math.sin(pitch);
 let r=Math.min(devicePixelRatio,2);const W=Math.max(1,Math.round(c.clientWidth*r)),H=Math.max(1,Math.round(c.clientHeight*r));if(c.width!==W)c.width=W;if(c.height!==H)c.height=H;gl.viewport(0,0,c.width,c.height);gl.clearColor(.961,.973,.98,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);
 gl.uniformMatrix3fv(gl.getUniformLocation(program,'view'),false,[ -b,-a*e,a*d,a,-b*e,b*d,0,d,e]);let z=Math.min(c.width,c.height)/125.2977;gl.uniform2f(gl.getUniformLocation(program,'scale'),z/c.width,z/c.height);gl.drawElements(gl.TRIANGLES,475224,gl.UNSIGNED_INT,0)}
-c.onpointerdown=ev=>{setSpin(false);id=ev.pointerId;x=ev.clientX;y=ev.clientY;c.setPointerCapture(id)};
-c.onpointermove=ev=>{if(ev.pointerId!==id)return;yaw-=(ev.clientX-x)*.009;pitch=Math.max(-1.4,Math.min(1.4,pitch+(ev.clientY-y)*.007));x=ev.clientX;y=ev.clientY;draw()};c.onlostpointercapture=()=>id=null;
-function step(s){setSpin(false);yaw+=s*Math.PI/12;draw()}document.querySelectorAll('button:not(#spin)').forEach((b,i)=>b.onclick=()=>step(i?1:-1));c.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();step(e.key==='ArrowRight'?1:-1)}};const toggle=document.querySelector('#spin');
+c.onpointerdown=ev=>{if(id!==null)return;clearTimeout(restartTimer);setSpin(false);id=ev.pointerId;x=ev.clientX;y=ev.clientY;c.setPointerCapture(id)};
+c.onpointermove=ev=>{if(ev.pointerId!==id)return;yaw-=(ev.clientX-x)*.009;pitch=Math.max(-1.4,Math.min(1.4,pitch+(ev.clientY-y)*.007));x=ev.clientX;y=ev.clientY;draw()};c.onlostpointercapture=ev=>{
+ if(ev.pointerId!==id)return;
+ id=null;scheduleRestart();
+};
+function step(s){setSpin(false);yaw+=s*Math.PI/12;draw();scheduleRestart()}document.querySelectorAll('button:not(#spin)').forEach((b,i)=>b.onclick=()=>step(i?1:-1));c.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();step(e.key==='ArrowRight'?1:-1)}};const toggle=document.querySelector('#spin');
 let running=false,frame=0,previous=null;
 function tick(now){
  if(!running)return;
@@ -37,9 +49,9 @@ function setSpin(on){
  toggle.textContent=on?'Pause spin':'Play spin';
  if(on)frame=requestAnimationFrame(tick)
 }
-toggle.onclick=()=>setSpin(!running);
+toggle.onclick=()=>{clearTimeout(restartTimer);autoResume=!running;setSpin(autoResume)};
 document.addEventListener('visibilitychange',()=>{previous=null});
-setSpin(!matchMedia('(prefers-reduced-motion: reduce)').matches);
+setSpin(autoResume);
 new ResizeObserver(draw).observe(c);draw();requestAnimationFrame(()=>tell("sc360:ready"))
 })().catch(e=>{document.querySelector('span').textContent=e.message;tell('sc360:error')})
 </script></html>
