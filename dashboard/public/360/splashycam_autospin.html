@@ -41,7 +41,7 @@ function step(s){setSpin(false);yaw+=s*Math.PI/12;draw();scheduleRestart()}docum
 let running=false,frame=0,previous=null;
 function tick(now){
  if(!running)return;
- if(previous!==null)yaw-=(now-previous)*Math.PI*2/24000;
+ if(previous!==null)yaw+=(now-previous)*Math.PI*2/24000;
  previous=now;draw();frame=requestAnimationFrame(tick)
 }
 function setSpin(on){
