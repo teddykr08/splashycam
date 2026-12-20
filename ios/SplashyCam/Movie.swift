@@ -3,7 +3,13 @@ import UIKit
 import Photos
 
 enum Face: String, Codable, CaseIterable {
-    case hidden = "Hidden", bubble = "Bubble", split = "Split", off = "Off"
+    case off = "Off", bubble = "Bubble", split = "Split"
+
+    init(from decoder: Decoder) throws {
+        // Older installs may have saved Hidden. Preserve their other settings.
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = Face(rawValue: value) ?? .off
+    }
 }
 
 struct Failure: LocalizedError {

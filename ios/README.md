@@ -8,7 +8,11 @@ Open **SplashyCam.xcodeproj** in Xcode 16 or newer. This SwiftUI app targets iOS
 2. Connect and unlock the iPhone. Trust the Mac if asked. Enable Developer Mode under **Settings → Privacy & Security** on the iPhone if prompted, restart and confirm.
 3. In Xcode select the blue SplashyCam project, then **Targets → SplashyCam → Signing & Capabilities**. Enable **Automatically manage signing** and pick the team. If the team cannot register the existing ID, use a unique identifier for local testing. Restore the distribution team's ID before archiving.
 4. Pick the iPhone in the toolbar, press **⌘R** and grant camera and microphone access. Allow motion access if prompted. Photos add-only access is requested when saving.
-5. The small “2” next to REC means both cameras are active. Get permission from everyone you record. In Hidden mode the front camera still records, even though you cannot see your face until review. Choose Off to disable it.
+5. The small “2” next to REC means both cameras are active. Get permission from everyone you record. The front camera defaults to Off. Bubble and Split show and record both cameras on supported phones.
+
+## Privacy and support
+
+Scroll to the bottom of **Mods** for **Privacy Policy** and **Contact Support**. The policy opens offline. Support opens a draft addressed to splashycam.shop@gmail.com or offers to copy the address when no mail app is available. Both controls are available through the gear even if camera access is denied.
 
 [Apple’s device setup guide](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)
 
@@ -18,8 +22,8 @@ Tap the palette beside the shutter before recording, or choose **Mods → Clip c
 
 ## Test the updated app
 
-1. Open in portrait. It should stay idle. Tap the gear for **mods**. Set **Front camera → edit** to Hidden, Bubble, Split or Off. Hidden captures both cameras, even without a front preview. Off disables front capture.
-   Close Mods with Done or tap outside the drawer. Check that the view stays live and keeps its zoom. Switching between Hidden, Bubble and Split uses the current session. Switching front capture on or off changes the hardware configuration and keeps the last rear frame visible until ready.
+1. Open in portrait. It should stay idle. Tap the gear for **Mods**. Under **Front camera**, verify Off on a fresh installation or after upgrading from Hidden. Existing Bubble and Split selections should be preserved.
+   Close Mods with Done or tap outside the drawer. Switching between Bubble and Split should preserve the session and zoom. Turning front capture on or off reconfigures the session and keeps the last rear frame visible until ready. After selecting Off, record a clip and verify that Bubble and Reaction exports are unavailable.
 2. Lower the phone briefly, then hold it upright. Raise to record waits for a stable angle change. Lower to stop an automatic recording. Test manual start and stop separately. Manual recordings ignore tilt. On iOS 17.2 or later, test a volume button while the camera is active.
 3. Tap an available zoom shortcut or slide upward from the shutter. Release to keep recording. Turn sideways before starting a second clip. Orientation is fixed at the start of each take. Check both landscape directions. Split stacks the views in portrait and places the rear view on the left in landscape. The gear drawer and palette follow the camera. Clip review remains portrait.
 4. Try a clap to check sound sync. Delete one take and check that it never reaches Photos. For the next take choose **edit**, drag the orange handles, then choose **Slow-mo**. Set the section and playback speed. Use **preview selection** to play the whole edited cut.

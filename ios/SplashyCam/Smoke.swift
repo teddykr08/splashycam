@@ -84,11 +84,22 @@ enum Smoke {
                 await encoder.export()
             }
             var options = Options()
+            guard options.face == .off, Face.allCases == [.off, .bubble, .split] else {
+                throw Failure("Front camera defaults")
+            }
             var saved = Options()
             saved.clock = true
             saved.ink.style = .brackets
             let data = try JSONEncoder().encode(saved)
             var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            for (stored, expected) in [("Hidden", Face.off), ("Off", .off), ("Bubble", .bubble), ("Split", .split)] {
+                legacy["face"] = stored
+                let restored = try JSONDecoder().decode(Options.self, from: JSONSerialization.data(withJSONObject: legacy))
+                var expectedSettings = saved
+                expectedSettings.face = expected
+                guard restored == expectedSettings else { throw Failure("Front camera migration: " + stored) }
+            }
+            legacy["face"] = "Hidden"
             legacy["look"] = "Thermal"
             legacy["compass"] = true
             legacy["corner"] = "Bottom left"

@@ -77,7 +77,7 @@ struct Ink: Codable, Equatable {
 
 struct Options: Codable, Equatable {
     var version = 1
-    var face = Face.hidden, look = Look.none
+    var face = Face.off, look = Look.none
     var raise = true, volume = true, zoom = true, timer = true
     var clock = false, decoration = true
     var ink = Ink()
@@ -87,7 +87,7 @@ struct Options: Codable, Equatable {
         if let data = defaults.data(forKey: key), let decoded = try? JSONDecoder().decode(Options.self, from: data),
            decoded.version == 1 { return decoded }
         var o = Options()
-        o.face = Face(rawValue: defaults.string(forKey: "front") ?? "") ?? .hidden
+        o.face = Face(rawValue: defaults.string(forKey: "front") ?? "") ?? .off
         o.raise = defaults.object(forKey: "raise") as? Bool ?? true
         o.decoration = defaults.object(forKey: "clipCrosshair") as? Bool ?? true
         o.persist()

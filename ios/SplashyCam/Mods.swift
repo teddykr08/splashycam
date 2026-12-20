@@ -5,7 +5,6 @@ struct Mods: View {
     let turn: Int
     let done: () -> Void
     @State private var editing = false
-    @State private var showFace = false
 
     var body: some View {
         VStack(spacing: 14) {
@@ -23,17 +22,17 @@ struct Mods: View {
                     card("REC timer", "timer", "", $options.timer)
                     card("Zoom", "magnifyingglass", "lens shortcuts", $options.zoom)
                     card("Clock", "clock.fill", "", $options.clock)
-                    card("Front camera", "person.crop.circle.fill", options.face.rawValue.lowercased(), Binding(
-                        get: { options.face != .off }, set: { options.face = $0 ? .hidden : .off }
-                    )) { showFace.toggle() }
-                    if showFace {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Picker("Front camera", selection: $options.face) {
-                                ForEach(Face.allCases,id:\.self) { Text($0.rawValue) }
-                            }.pickerStyle(.segmented)
-                            Text("Hidden still records your face. Choose Off for rear camera only.").font(.brandDetail)
-                        }.padding(14).cardSurface(.cream)
-                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            symbol("person.crop.circle.fill")
+                            Text("Front camera")
+                        }
+                        Picker("Front camera", selection: $options.face) {
+                            ForEach(Face.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.pickerStyle(.segmented)
+                        Text("Bubble and Split show and record both cameras on supported phones.")
+                            .font(.brandDetail).fixedSize(horizontal: false, vertical: true)
+                    }.padding(.horizontal, 14).padding(.vertical, 12).cardSurface()
                     HStack(spacing: 10) {
                         symbol("camera.filters")
                         Text("Filter")
@@ -47,7 +46,8 @@ struct Mods: View {
                         card("Volume button records", "speaker.wave.2.fill", "", $options.volume)
                     }
                     Text("Automatic orientation · Settings stay on this phone. Night is a color effect.")
-                        .font(.brandDetail).multilineTextAlignment(.center).padding(.vertical, 8)
+                        .font(.brandDetail).multilineTextAlignment(.center).padding(.top, 8)
+                    HelpFooter()
                 }.padding(.horizontal, 16).padding(.vertical, 4)
             }
         }

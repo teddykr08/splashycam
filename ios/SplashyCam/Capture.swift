@@ -56,7 +56,6 @@ final class Capture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSamp
     private let ready = DispatchSemaphore(value: 0)
     private var gotRear = false
     private var gotFront = false
-    private var showsFront = false
     private var look = Look.none
     private var latest: CIImage?
     private var movie: Movie?
@@ -71,18 +70,17 @@ final class Capture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSamp
         #if DEBUG
         if CommandLine.arguments.contains("-wideOnly") { cameras = cameras.filter { $0.deviceType == .builtInWideAngleCamera } }
         #endif
-        let selfie = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+        let selfie = face == .off ? nil : AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
         var last: Error = Failure("No rear camera available.")
         for pair in [true, false] {
             #if DEBUG
             if pair && CommandLine.arguments.contains("-wideOnly") { continue }
             #endif
-            if pair && (face == .off || selfie == nil || !AVCaptureMultiCamSession.isMultiCamSupported) { continue }
+            if pair && (selfie == nil || !AVCaptureMultiCamSession.isMultiCamSupported) { continue }
             for device in cameras {
                 do {
                     let capture = try Capture(rear: device, selfie: pair ? selfie : nil, preview: preview)
                     capture.look = look
-                    capture.showsFront = face == .bubble || face == .split
                     capture.session.startRunning()
                     if capture.session.isRunning {
                         // A running session can still have inactive camera outputs.
@@ -187,11 +185,8 @@ final class Capture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSamp
         rear.unlockForConfiguration()
     }
 
-    func updatePreview(face: Face, look: Look) {
-        frames.async { [self] in
-            self.look = look
-            showsFront = face == .bubble || face == .split
-        }
+    func updatePreview(look: Look) {
+        frames.async { [self] in self.look = look }
     }
 
     func start(ready: @escaping (Error?) -> Void) {
@@ -225,10 +220,8 @@ final class Capture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSamp
         // Use the exact rotated, mirrored buffers going to the movie. No second
         // camera connection or frame conversion is needed for live display.
         let isFront = output === front
-        if !isFront || showsFront {
-            let feed = isFront ? frontFeed : rearFeed
-            feed?.present(buffer, context: context, front: isFront, look: look)
-        }
+        let feed = isFront ? frontFeed : rearFeed
+        feed?.present(buffer, context: context, front: isFront, look: look)
         if !gotRear || (frontFeed != nil && !gotFront) {
             if isFront { gotFront = true } else { gotRear = true }
             if gotRear && (frontFeed == nil || gotFront) { ready.signal() }

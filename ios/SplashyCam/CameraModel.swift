@@ -45,8 +45,7 @@ final class CameraModel: ObservableObject {
     private var observers = [NSObjectProtocol]()
     var enabled: Bool { active && !settings && !previewing && (state == .idle || state == .recording) }
 
-    // Only turning front capture on/off changes the hardware graph. Hidden
-    // still records, so Hidden/Bubble/Split share the exact same session.
+    // Bubble and Split share a session. Switching to or from Off rebuilds it.
     func applySettings(_ options: Options) async {
         guard active else { return }
         guard camera != nil, state == .idle else {

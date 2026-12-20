@@ -122,8 +122,8 @@ struct CameraScreen: View {
         .onChange(of: options) { previous, value in
             value.persist()
             // Warm the selected preview while the drawer is still open.
-            if value.face != previous.face || value.look != previous.look {
-                model.camera?.updatePreview(face: value.face, look: value.look)
+            if value.look != previous.look {
+                model.camera?.updatePreview(look: value.look)
             }
         }
     }
@@ -227,9 +227,13 @@ struct CameraScreen: View {
     }
 
     func dismissMods() {
-        model.settings = false
-        guard !demo else { return }
-        Task { await model.applySettings(options) }
+        // Keep recording disabled until Off has detached the front camera.
+        guard !demo else { model.settings = false; return }
+        Task {
+            guard model.settings else { return }
+            model.settings = false
+            await model.applySettings(options)
+        }
     }
 
     var recording: Bool { demoRecording || model.state == .recording || model.state == .starting }
