@@ -1,0 +1,102 @@
+import AVFoundation
+import UIKit
+import Photos
+
+enum Face: String, Codable, CaseIterable {
+    case hidden = "Hidden", bubble = "Bubble", split = "Split", off = "Off"
+}
+
+struct Failure: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+enum Clips {
+    static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SplashyCapture")
+    static func clear() { try? FileManager.default.removeItem(at: folder) }
+    static func destination() throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(UUID().uuidString + ".mov")
+    }
+
+}
+
+// A single synchronized movie holds the two full images side by side.
+// Only rendered versions leave the temporary directory.
+// All writer mutations happen on the same serial queue as the capture callbacks.
+final class Movie {
+    let url: URL
+    let writer: AVAssetWriter
+    let video: AVAssetWriterInput
+    let audio: AVAssetWriterInput
+    let adaptor: AVAssetWriterInputPixelBufferAdaptor
+    let bounds: CGRect
+    let dual: Bool
+    var started = false
+    var failed = false
+
+    init(width: Int, dual: Bool) throws {
+        self.dual = dual
+        let packedWidth = dual ? width * 2 : width
+        let height = width * 16 / 9
+        url = try Clips.destination()
+        writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        video = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: packedWidth, AVVideoHeightKey: height
+        ])
+        audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: 1, AVSampleRateKey: 48000
+        ])
+        audio.expectsMediaDataInRealTime = true
+        video.expectsMediaDataInRealTime = true
+        adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: packedWidth, kCVPixelBufferHeightKey as String: height,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
+        ])
+        guard writer.canAdd(video), writer.canAdd(audio) else { throw Failure("Recorder unavailable.") }
+        writer.add(video)
+        writer.add(audio)
+        bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        guard writer.startWriting() else { throw writer.error ?? Failure("Cannot start recording.") }
+    }
+
+    // Aspect-fill from the draft, with the output origin in Core Image's lower left.
+    private func fill(_ image: CIImage, _ rect: CGRect) -> CIImage {
+        let s = max(rect.width/image.extent.width, rect.height/image.extent.height)
+        let scaled = image.transformed(by: CGAffineTransform(scaleX: s, y: s))
+        return scaled.transformed(by: CGAffineTransform(translationX: rect.midX - scaled.extent.midX,
+                                                        y: rect.midY - scaled.extent.midY)).cropped(to: rect)
+    }
+
+    func append(_ rear: CIImage, face: CIImage?, time: CMTime, context: CIContext) {
+        guard video.isReadyForMoreMediaData else { return }
+        if !started { writer.startSession(atSourceTime: time); started = true }
+        var buffer: CVPixelBuffer?
+        guard let pool = adaptor.pixelBufferPool,
+              CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
+              let buffer else { failed = true; return }
+        var frame = fill(rear, bounds)
+        if dual, let face {
+            let second = fill(face, bounds.offsetBy(dx: bounds.width, dy: 0))
+            frame = second.composited(over: frame)
+        }
+        context.render(frame, to: buffer)
+        if !adaptor.append(buffer, withPresentationTime: time) { failed = true }
+    }
+
+    func finish(_ completion: @escaping (Result<URL, Error>) -> Void) {
+        guard started, !failed, writer.status == .writing else {
+            if writer.status == .writing { writer.cancelWriting() }
+            completion(.failure(writer.error ?? Failure("No usable video. Try a longer clip or turn off the front camera.")))
+            return
+        }
+        video.markAsFinished()
+        audio.markAsFinished()
+        writer.finishWriting { [self] in
+            if writer.status == .completed { completion(.success(url)) }
+            else { completion(.failure(writer.error ?? Failure("Recording failed."))) }
+        }
+    }
+}
