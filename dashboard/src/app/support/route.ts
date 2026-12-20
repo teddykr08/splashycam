@@ -25,8 +25,12 @@ footer {margin-top:38px;padding-top:16px;border-top:2px solid #1d2b3a}
 <p>Need help with the Splashy Cam iPhone app? Email us with your iPhone model, iOS version and a description of what happened. You can find your app version at the bottom of Mods. Please leave out private clips and personal information you don’t need to share.</p>
 <h2>How do I record with just the rear camera?</h2>
 <p>Tap the gear, select Off under Front camera and tap Done. On compatible phones, Bubble and Split show and record both views.</p>
-<h2>Why did recording start when I lifted my phone?</h2>
-<p>Raise to Record is on by default. Turn it off in Mods to start and stop recordings manually.</p>
+<h2>How does Raise to Record work?</h2>
+<p>When prompted, choose <strong>Enable</strong> to record automatically or <strong>Maybe Later</strong> to record manually. Splashy Cam remembers your choice. To change it, tap the gear and switch Raise to Record on or off in Mods.</p>
+<p>With Raise to Record on, lower your phone, then lift it to start recording video and sound. Lower it again to stop.</p>
+<h2>What if my clip won’t load?</h2>
+<p>Splashy Cam retries once automatically. If the preview still won’t load, tap <strong>Try Again</strong> to keep your edits and retry. Stay in the app if you want to keep trying. Unsaved clips are temporary and are cleared when the app launches again.</p>
+<p>To return to the camera without saving, tap <strong>Discard Clip</strong> and confirm. Choose <strong>Cancel</strong> to keep the clip open.</p>
 <h2>Why can’t I record or save?</h2>
 <p>Check Splashy Cam’s permissions in iOS Settings. Recording needs Camera and Microphone access. Saving needs permission to add videos to Photos.</p>
 <div class="box">

@@ -26,9 +26,9 @@ footer {margin-top:38px;padding-top:16px;border-top:2px solid #1d2b3a}
 <h2>Camera and sound</h2>
 <p>The rear camera records video and the microphone records sound. The front camera is off by default. On supported phones, Bubble and Split show and record both cameras. Choose Off in Mods for rear-only capture.</p>
 <h2>Motion and recording</h2>
-<p>Motion helps orient the camera. Raise to Record is on by default. After you lower your phone, lifting it can start a recording. Lowering it again stops an automatic recording. You can switch this off in Mods. Motion readings aren’t saved.</p>
+<p>Splashy Cam uses motion to orient the camera. Raise to Record is optional. If you enable it, lifting your phone after lowering it automatically starts recording video and sound. Lowering it again stops the automatic recording. You can change this setting in Mods. Motion readings aren’t saved.</p>
 <h2>Temporary clips</h2>
-<p>A take stays in temporary storage while you review and edit it. With both cameras active, the temporary file includes both views. Splashy Cam clears working files when you delete a take, dismiss the share sheet after saving, or next launch the app.</p>
+<p>A take stays in temporary storage while you review and edit it. With both cameras active, the temporary file includes both views. Retrying a preview uses the same temporary recording on your device. Splashy Cam clears working files when you delete a take, confirm Discard Clip, dismiss the share sheet after saving, or next launch the app.</p>
 <h2>Saving and sharing</h2>
 <p>Saving adds the chosen video to Photos. Landscape recordings also save a plain rear-camera copy. Splashy Cam asks only to add videos and doesn’t read your library. Your Photos settings may sync saved copies to iCloud. Sharing sends the exported clip to the destination you choose, which handles it under its own privacy policy.</p>
 <h2>Your choices</h2>
