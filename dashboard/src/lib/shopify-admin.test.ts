@@ -33,7 +33,7 @@ describe("Shopify Admin config", () => {
 describe("creating a host discount", () => {
   beforeEach(clearTokenCache);
 
-  it("sends 15% off each Ship to me unit only, to the env's store", async () => {
+  it("sends 12.5% off each Ship to me unit only, to the env's store", async () => {
     const r = readAdminConfig(ENV);
     if (!r.ok) throw new Error(r.reason);
     const { impl, calls } = fakeFetch([created]);
@@ -53,7 +53,7 @@ describe("creating a host discount", () => {
       startsAt: "2027-01-01T00:00:00.000Z",
       context: { all: "ALL" },
       customerGets: {
-        value: { percentage: 0.15 },
+        value: { percentage: 0.125 },
         items: { products: { productVariantsToAdd: ["gid://shopify/ProductVariant/222"] } },
       },
       combinesWith: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: false },

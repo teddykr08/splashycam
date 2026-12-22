@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 
 const STEPS = [
   { title: "pick your code", text: "takes ten seconds." },
-  { title: "share your code and link", text: "your people get 15% off." },
+  { title: "share your code and link", text: "your people get 12.5% off." },
   { title: "earn 12.5%", text: "on every one they buy." },
 ];
 

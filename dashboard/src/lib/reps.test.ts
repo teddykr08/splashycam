@@ -95,7 +95,7 @@ describe("/<slug> visits", () => {
 const order = (id: number, opts: { link?: string; codes?: string[]; quantity?: number }): ShopifyOrder => {
   const quantity = opts.quantity ?? 1;
   const list = (19.99 * quantity).toFixed(2);
-  const off = opts.codes?.length ? 3 * quantity : 0;
+  const off = opts.codes?.length ? 2.5 * quantity : 0;
   return {
     id,
     email: "buyer@example.test",

@@ -65,7 +65,7 @@ describe("recordOrder attribution (link only, code only, both)", () => {
     expect(saved(1)).toMatchObject({ host_id: "h1", attributed_by: "link", discount_code: null, host_cut_cents: 500, flag: null });
   });
 
-  it("code only: credited to the code's host; 15% off isn't an unexpected price", async () => {
+  it("code only: credited to the code's host; 12.5% off isn't an unexpected price", async () => {
     await record(order(2, { codes: ["mvhassassin2027"], subtotal: "16.99" }));
     expect(saved(2)).toMatchObject({
       host_id: "h1",
