@@ -110,7 +110,7 @@ export const CREATE_HOST_DISCOUNT = /* GraphQL */ `
   }
 `;
 
-/** The discountCodeBasicCreate input: 12.5% off each Ship to me unit, for everyone, no combining. */
+/** The discountCodeBasicCreate input: 15% off each Ship to me unit, for everyone, no combining. */
 export function hostDiscountInput(args: { code: string; hostName: string; hostCode: string; variantId: string; startsAt: Date }) {
   return {
     title: `Rep ${args.hostName} (${args.hostCode})`,

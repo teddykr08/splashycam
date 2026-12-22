@@ -61,7 +61,7 @@ function YoureIn({ code, slug, token }: { code: string; slug: string; token: str
   return (
     <div className="sc-host-form sc-repdone" role="status">
       <p className="sc-done">you&apos;re a rep 🎉</p>
-      <p className="sc-repdone__deal">12.5% off for your people, 12.5% for you on every one.</p>
+      <p className="sc-repdone__deal">15% off for your people, 12.5% for you on every one.</p>
 
       <section className="sc-repdone__block" aria-labelledby="rep-code">
         <h2 className="sc-hostdash__h" id="rep-code">

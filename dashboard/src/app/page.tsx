@@ -14,7 +14,7 @@ const BENEFITS: { title: string; text: string }[] = [
   { title: "never miss filming a kill", text: "your phone's already rolling before they see you." },
   { title: "films from the gun's pov", text: "every shot, straight down the barrel." },
   { title: "made for senior assassin", text: "proof nobody can argue with." },
-  { title: "free shipping", text: "straight to your door, nothing extra at checkout." },
+  { title: "free shipping", text: "nothing extra at checkout." },
 ];
 
 type SearchParams = PageProps<"/">["searchParams"];

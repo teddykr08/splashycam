@@ -27,9 +27,9 @@ export function attributeOrder(linkHostId: string | null, codeHostId: string | n
 }
 
 /** A rep's discount code takes this percent off each Ship to me unit (Shopify discount). */
-export const HOST_CODE_OFF_PERCENT = 12.5;
-/** The same discount in cents on a $19.99 unit, as Shopify rounds it (12.5% = $2.50). */
-export const HOST_CODE_OFF_CENTS = 250;
+export const HOST_CODE_OFF_PERCENT = 15;
+/** The same discount in cents on a $19.99 unit, as Shopify rounds it (15% = $3.00). */
+export const HOST_CODE_OFF_CENTS = 300;
 
 /** What Shopify discount codes look like here: uppercase letters, digits, - and _. */
 export const DISCOUNT_CODE = /^[A-Z0-9_-]{2,30}$/;

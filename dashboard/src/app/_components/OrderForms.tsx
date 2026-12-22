@@ -140,10 +140,13 @@ export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delive
   const [state, action, pending] = useActionState(startCheckout, checkoutInitial);
   const [qty, setQty] = useState(1);
   const [picked, setPicked] = useState<Delivery | undefined>(visit.options.length === 1 ? visit.options[0] : undefined);
-  // The rep's code takes 12.5% off each Ship to me unit at checkout; show the same total here.
+  // The rep's code takes 15% off each Ship to me unit at checkout; show the same total here,
+  // with the full price crossed out next to it.
   const off = visit.discountCode && (picked ?? "alone") === "alone" ? HOST_CODE_OFF_CENTS : 0;
   const unit = UNIT_PRICE_CENTS[picked ?? "alone"] - off;
   const total = priceText(unit * qty);
+  const fullTotal = priceText(UNIT_PRICE_CENTS[picked ?? "alone"] * qty);
+  const saved = priceText(off * qty);
   const clamp = (n: number) => Math.min(MAX_QUANTITY, Math.max(1, Math.round(n) || 1));
 
   return (
@@ -183,12 +186,15 @@ export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delive
       </div>
       {off > 0 && (
         <p className="sc-codeline">
-          code <strong>{visit.discountCode}</strong> applied: {HOST_CODE_OFF_PERCENT}% off each
+          code <strong>{visit.discountCode}</strong> applied · {HOST_CODE_OFF_PERCENT}% off · you save {saved}
         </p>
       )}
       <p className="sc-total" aria-live="polite">
         <span>Total</span>
-        <strong>{total}</strong>
+        <span className="sc-total__amount">
+          {off > 0 && <s className="sc-total__was">{fullTotal}</s>}
+          <strong>{total}</strong>
+        </span>
       </p>
       {state.status === "error" && (
         <p className="sc-error" role="alert">
