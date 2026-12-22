@@ -15,8 +15,8 @@ export const metadata: Metadata = {
 
 const STEPS = [
   { title: "pick your code", text: "takes ten seconds." },
-  { title: "share your code and link", text: "your people get $2 off." },
-  { title: "earn $2.50", text: "on every one they buy." },
+  { title: "share your code and link", text: "your people get 12.5% off." },
+  { title: "earn 12.5%", text: "on every one they buy." },
 ];
 
 const FAQ: { q: string; a: string }[] = [
@@ -26,7 +26,7 @@ const FAQ: { q: string; a: string }[] = [
     q: "what do i actually do?",
     a: "share your link with your players however you want (story, post, group chat). how much you share is up to you.",
   },
-  { q: "how do i get paid?", a: "you get $2.50 for every one sold through your code or link. your dashboard shows what you've earned." },
+  { q: "how do i get paid?", a: "you get 12.5% of every one sold through your code or link. your dashboard shows what you've earned." },
   { q: "when does it launch?", a: "january." },
   { q: "our game already started, can i still join?", a: "yes." },
 ];

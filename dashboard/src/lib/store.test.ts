@@ -95,8 +95,8 @@ describe("store", () => {
     expect(parseHostCode(undefined)).toBeNull();
   });
 
-  it("prices: Ship to me $18.99 with free shipping", () => {
-    expect(priceLines().alone).toBe("$18.99 · free shipping");
+  it("prices: Ship to me $19.99 with free shipping", () => {
+    expect(priceLines().alone).toBe("$19.99 · free shipping");
     expect(priceText(1500)).toBe("$15");
   });
 

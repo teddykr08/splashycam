@@ -7,7 +7,7 @@
  *
  * How it works (2026-11-22 rules):
  * - Two Shopify variants, one option "Delivery": "School box" $15/unit and
- *   "Ship to me" $18.99/unit (free shipping). Quantity is the number of units;
+ *   "Ship to me" $19.99/unit (free shipping). Quantity is the number of units;
  *   no pack discounts. School boxes are off for launch (flags.boxesLive).
  * - Host cut: $3.50 per box unit, $2.50 per solo unit, only on orders with a host.
  *   It's owed only once the unit counts as delivered (see unitStatus).
@@ -21,8 +21,10 @@
 
 // ---------------------------------------------------------------- prices
 
-export const UNIT_PRICE_CENTS = { box: 1500, alone: 1899 } as const;
+export const UNIT_PRICE_CENTS = { box: 1500, alone: 1999 } as const;
 export const HOST_CUT_CENTS = { box: 350, alone: 250 } as const;
+/** The solo cut as shown to reps: 12.5% of the $19.99 Ship to me price ($2.50). */
+export const HOST_CUT_PERCENT = 12.5;
 
 /** What the buyer picked (the variant). */
 export type Delivery = "box" | "alone";

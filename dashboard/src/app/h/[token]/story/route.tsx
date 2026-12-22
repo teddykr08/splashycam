@@ -7,9 +7,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import type { NextRequest } from "next/server";
-import { HOST_CODE_OFF_CENTS } from "@/lib/attribution";
+import { HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
 import { findHostByToken } from "@/lib/host-data";
-import { priceText } from "@/lib/store";
 
 const SKY = "#3bb4f2";
 const ORANGE = "#ff8a1e";
@@ -51,7 +50,7 @@ export async function GET(_req: NextRequest, { params }: RouteContext<"/h/[token
         <img src={`data:image/png;base64,${logo}`} width={460} height={460} alt="" />
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", fontSize: 100, lineHeight: 1.1 }}>
           <span>use my code</span>
-          <span>for {priceText(HOST_CODE_OFF_CENTS)} off</span>
+          <span>for {HOST_CODE_OFF_PERCENT}% off</span>
         </div>
         <div
           style={{

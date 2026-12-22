@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { reserve, startCheckout, type CheckoutState, type ReserveState } from "../actions";
 import type { ReservationField } from "@/lib/launch";
-import { HOST_CODE_OFF_CENTS } from "@/lib/attribution";
+import { HOST_CODE_OFF_CENTS, HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
 import { UNIT_PRICE_CENTS, type Delivery } from "@/lib/rules";
 import { FIRST_DROP_NOTE, MAX_QUANTITY, priceText } from "@/lib/store";
 import { VARIANT_TITLES } from "@/lib/variants";
@@ -44,7 +44,7 @@ function DeliveryChoice({
 }) {
   if (options.length === 1) {
     const only = options[0];
-    // Buy flow: "Ship to me · $18.99 · free shipping". Reservations: no price.
+    // Buy flow: "Ship to me · $19.99 · free shipping". Reservations: no price.
     return prices ? (
       <p className="sc-delivery__only sc-delivery__only--priced">{`${VARIANT_TITLES[only]} · ${prices[only]}`}</p>
     ) : (
@@ -140,7 +140,7 @@ export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delive
   const [state, action, pending] = useActionState(startCheckout, checkoutInitial);
   const [qty, setQty] = useState(1);
   const [picked, setPicked] = useState<Delivery | undefined>(visit.options.length === 1 ? visit.options[0] : undefined);
-  // The rep's code takes $2 off each Ship to me unit at checkout; show the same total here.
+  // The rep's code takes 12.5% off each Ship to me unit at checkout; show the same total here.
   const off = visit.discountCode && (picked ?? "alone") === "alone" ? HOST_CODE_OFF_CENTS : 0;
   const unit = UNIT_PRICE_CENTS[picked ?? "alone"] - off;
   const total = priceText(unit * qty);
@@ -183,7 +183,7 @@ export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delive
       </div>
       {off > 0 && (
         <p className="sc-codeline">
-          code <strong>{visit.discountCode}</strong> applied: {priceText(off)} off each
+          code <strong>{visit.discountCode}</strong> applied: {HOST_CODE_OFF_PERCENT}% off each
         </p>
       )}
       <p className="sc-total" aria-live="polite">

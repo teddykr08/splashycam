@@ -33,7 +33,7 @@ describe("discount codes", () => {
 
 const order = (id: number, opts: { link?: string; codes?: string[]; quantity?: number; subtotal?: string }): ShopifyOrder => {
   const quantity = opts.quantity ?? 1;
-  const list = (18.99 * quantity).toFixed(2);
+  const list = (19.99 * quantity).toFixed(2);
   return {
     id,
     email: "buyer@example.test",
@@ -65,7 +65,7 @@ describe("recordOrder attribution (link only, code only, both)", () => {
     expect(saved(1)).toMatchObject({ host_id: "h1", attributed_by: "link", discount_code: null, host_cut_cents: 500, flag: null });
   });
 
-  it("code only: credited to the code's host; $2 off isn't an unexpected price", async () => {
+  it("code only: credited to the code's host; 12.5% off isn't an unexpected price", async () => {
     await record(order(2, { codes: ["mvhassassin2027"], subtotal: "16.99" }));
     expect(saved(2)).toMatchObject({
       host_id: "h1",

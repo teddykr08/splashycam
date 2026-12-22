@@ -19,11 +19,11 @@ import {
 const d = (iso: string) => new Date(iso);
 
 describe("prices", () => {
-  it("School box $15 and Ship to me $18.99 per unit, quantity × unit price", () => {
+  it("School box $15 and Ship to me $19.99 per unit, quantity × unit price", () => {
     expect(orderPriceCents(1, "box")).toBe(1500);
-    expect(orderPriceCents(1, "alone")).toBe(1899);
+    expect(orderPriceCents(1, "alone")).toBe(1999);
     expect(orderPriceCents(4, "box")).toBe(6000);
-    expect(orderPriceCents(3, "alone")).toBe(5697);
+    expect(orderPriceCents(3, "alone")).toBe(5997);
   });
 
   it("rejects 0 or fractional quantities", () => {

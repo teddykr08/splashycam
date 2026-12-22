@@ -94,13 +94,13 @@ describe("/<slug> visits", () => {
 // ---------------------------------------------------------------- orders → table → payouts
 const order = (id: number, opts: { link?: string; codes?: string[]; quantity?: number }): ShopifyOrder => {
   const quantity = opts.quantity ?? 1;
-  const list = (18.99 * quantity).toFixed(2);
-  const off = opts.codes?.length ? 2 * quantity : 0;
+  const list = (19.99 * quantity).toFixed(2);
+  const off = opts.codes?.length ? 2.5 * quantity : 0;
   return {
     id,
     email: "buyer@example.test",
     total_line_items_price: list,
-    current_subtotal_price: (18.99 * quantity - off).toFixed(2),
+    current_subtotal_price: (19.99 * quantity - off).toFixed(2),
     note_attributes: opts.link ? [{ name: "host", value: opts.link }] : [],
     discount_codes: (opts.codes ?? []).map((code) => ({ code })),
     shipping_address: { name: "Sam Buyer", address1: "1 Main", city: "Town", province_code: "CA", zip: "90001" },

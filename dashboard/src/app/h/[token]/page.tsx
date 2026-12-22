@@ -6,12 +6,11 @@ import { CopyLink } from "../_components/CopyLink";
 import { HandoffForm } from "../_components/HandoffForm";
 import { Logo } from "../../_components/Site";
 import { dollars } from "@/lib/host-dashboard";
-import { HOST_CODE_OFF_CENTS } from "@/lib/attribution";
-import { priceText } from "@/lib/store";
+import { HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
 import { boxesLive, hostCodesLive } from "@/lib/flags";
 import { loadHostDashboard } from "@/lib/host-data";
 import { repLink } from "@/lib/reps";
-import { HOST_CUT_CENTS, SHOP_TIME_ZONE } from "@/lib/rules";
+import { HOST_CUT_PERCENT, SHOP_TIME_ZONE } from "@/lib/rules";
 
 // A rep's private dashboard. The token in the URL is the only key: never
 // indexed, never linked from anywhere public.
@@ -80,7 +79,7 @@ async function Dashboard({
           </h2>
           <p className="sc-hostdash__code">{host.discount_code}</p>
           <p className="sc-hint">
-            {priceText(HOST_CODE_OFF_CENTS)} off each for your players at checkout. Orders with your code count for you, same as your
+            {HOST_CODE_OFF_PERCENT}% off each for your players at checkout. Orders with your code count for you, same as your
             link (never twice).
           </p>
         </section>
@@ -115,7 +114,7 @@ async function Dashboard({
         </div>
       </section>
       <p className="sc-hint sc-hostdash__pending">
-        {priceText(HOST_CUT_CENTS.alone)} for every unit sold through your link or code. Cancelled orders don&apos;t count.
+        {HOST_CUT_PERCENT}% of every unit sold through your link or code. Cancelled orders don&apos;t count.
       </p>
 
       {!live ? null : host.boxes_enabled ? (

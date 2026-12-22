@@ -13,7 +13,7 @@
  *
  * `fetchImpl` is injectable so shopify-admin.test.ts can check the exact requests.
  */
-import { HOST_CODE_OFF_CENTS } from "./attribution";
+import { HOST_CODE_OFF_PERCENT } from "./attribution";
 
 export const DEFAULT_API_VERSION = "2026-10";
 
@@ -110,7 +110,7 @@ export const CREATE_HOST_DISCOUNT = /* GraphQL */ `
   }
 `;
 
-/** The discountCodeBasicCreate input: $2 off each Ship to me unit, for everyone, no combining. */
+/** The discountCodeBasicCreate input: 12.5% off each Ship to me unit, for everyone, no combining. */
 export function hostDiscountInput(args: { code: string; hostName: string; hostCode: string; variantId: string; startsAt: Date }) {
   return {
     title: `Rep ${args.hostName} (${args.hostCode})`,
@@ -118,7 +118,7 @@ export function hostDiscountInput(args: { code: string; hostName: string; hostCo
     startsAt: args.startsAt.toISOString(),
     context: { all: "ALL" },
     customerGets: {
-      value: { discountAmount: { amount: (HOST_CODE_OFF_CENTS / 100).toFixed(2), appliesOnEachItem: true } },
+      value: { percentage: HOST_CODE_OFF_PERCENT / 100 },
       items: { products: { productVariantsToAdd: [`gid://shopify/ProductVariant/${args.variantId}`] } },
     },
     combinesWith: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: false },
