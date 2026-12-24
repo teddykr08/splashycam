@@ -1530,6 +1530,67 @@ body {
   border-block-start: var(--sc-outline) solid var(--sc-ink);
 }
 
+/* questions people ask before they buy (home and buy page) */
+.sc-questions {
+  display: grid;
+  gap: 18px;
+  width: 100%;
+  text-align: start;
+}
+
+.sc-qa {
+  overflow: hidden;
+  border: var(--sc-outline) solid var(--sc-ink);
+  border-radius: var(--sc-radius);
+  background: #fff;
+}
+
+.sc-qa__item + .sc-qa__item {
+  border-block-start: 2px solid var(--sc-ink);
+}
+
+.sc-qa__item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  padding: 12px 20px;
+  font-family: var(--sc-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  list-style: none;
+}
+
+.sc-qa__item summary::-webkit-details-marker {
+  display: none;
+}
+
+.sc-qa__item summary::after {
+  content: "+";
+  flex: none;
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.sc-qa__item[open] summary::after {
+  content: "−";
+}
+
+.sc-qa__item summary:focus-visible {
+  outline: 3px solid var(--sc-sky);
+  outline-offset: -5px;
+  border-radius: 18px;
+}
+
+.sc-qa__item p {
+  margin: 0;
+  padding: 0 20px 18px;
+  text-wrap: pretty;
+}
+
 /* benefit blocks */
 .sc-benefits {
   overflow-x: clip;

@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Clip, clipSrc, Footer, gameSrc, howSrc, Logo, spin360 } from "./_components/Site";
-import { HowItWorks } from "./_components/HowItWorks";
+import { Clip, clipSrc, Footer, gameSrc, Logo, spin360 } from "./_components/Site";
 import { LazyClip } from "./_components/LazyClip";
 import { ReserveForm } from "./_components/OrderForms";
+import { Questions } from "./_components/Questions";
 import { Reveal } from "./_components/Reveal";
 import { ScopeGame } from "./_components/ScopeGame";
 import { Spin360 } from "./_components/Spin360";
@@ -28,7 +28,6 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
   const spin = spin360("auto");
   const clip = clipSrc();
   const game = gameSrc();
-  const how = howSrc();
   return (
     <>
       <Link href="/hosts" className="sc-topbar">
@@ -70,13 +69,11 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
           </Reveal>
         </section>
 
-        {how && (
-          <section className="sc-section sc-try" aria-label="How the scope works">
-            <div className="sc-wrap">
-              <HowItWorks src={how} />
-            </div>
-          </section>
-        )}
+        <section className="sc-section sc-try" aria-label="Questions">
+          <div className="sc-wrap">
+            <Questions how />
+          </div>
+        </section>
 
         {game && (
           <section className="sc-section sc-try" id="try" aria-labelledby="try-title">
