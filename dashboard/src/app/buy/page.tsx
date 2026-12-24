@@ -39,8 +39,10 @@ export default function BuyPage({ searchParams }: PageProps<"/buy">) {
 }
 
 async function BuyPanel({ searchParams }: { searchParams: PageProps<"/buy">["searchParams"] }) {
-  const { visit, state } = await getStorefront(firstParam((await searchParams).host));
-  if (state === "open") return <BuyForm visit={visit} prices={priceLines()} />;
+  const params = await searchParams;
+  const { visit, state } = await getStorefront(firstParam(params.host));
+  // ?win=1: they beat the scope game (10% off, unless a rep's code is on).
+  if (state === "open") return <BuyForm visit={visit} prices={priceLines()} won={firstParam(params.win) === "1"} />;
   if (state === "soldout") {
     return (
       <>

@@ -31,6 +31,15 @@ export const HOST_CODE_OFF_PERCENT = 12.5;
 /** The same discount in cents on a $19.99 unit, as Shopify rounds it (12.5% = $2.50). */
 export const HOST_CODE_OFF_CENTS = 250;
 
+/**
+ * The scope mini-game's prize (public/play/scope-game.html shows the same code):
+ * a shared Shopify code, 10% off. Never on top of a rep's code, which is worth more.
+ */
+export const GAME_CODE = "SCOPE10";
+export const GAME_CODE_OFF_PERCENT = 10;
+/** 10% of a $19.99 unit, rounded. */
+export const GAME_CODE_OFF_CENTS = 200;
+
 /** What Shopify discount codes look like here: uppercase letters, digits, - and _. */
 export const DISCOUNT_CODE = /^[A-Z0-9_-]{2,30}$/;
 

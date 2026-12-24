@@ -1473,6 +1473,63 @@ body {
   translate: -50% 0;
 }
 
+/* the big question that opens the "how it works" animation */
+.sc-how {
+  overflow: hidden;
+  border: var(--sc-outline) solid var(--sc-ink);
+  border-radius: var(--sc-radius);
+  background: #fff;
+  box-shadow: var(--sc-shadow) var(--sc-shadow) 0 var(--sc-ink);
+}
+
+.sc-how__title {
+  margin: 0;
+}
+
+.sc-how__ask {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  padding: 20px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: var(--sc-display);
+  font-size: clamp(1.35rem, 5.4vw, 1.9rem);
+  font-weight: 700;
+  line-height: 1.12;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sc-how__ask:focus-visible {
+  outline: 3px solid var(--sc-sky);
+  outline-offset: -6px;
+  border-radius: var(--sc-radius);
+}
+
+.sc-how__mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border: var(--sc-outline) solid var(--sc-ink);
+  border-radius: 50%;
+  background: var(--sc-orange);
+  font-size: 2.6rem;
+  line-height: 1;
+}
+
+.sc-how__frame {
+  display: block;
+  width: 100%;
+  height: min(78svh, 620px);
+  border: 0;
+  border-block-start: var(--sc-outline) solid var(--sc-ink);
+}
+
 /* benefit blocks */
 .sc-benefits {
   overflow-x: clip;

@@ -40,8 +40,11 @@ export function Logo({ href }: { href?: string }) {
 /** "/launch-clip.mp4", or null until it's in public/. */
 export const clipSrc = () => (inPublic(CLIP) ? `/${CLIP}` : null);
 
-/** The scope mini-game (HomeDemo), or null while its file isn't in public/play/. */
+/** The scope mini-game (ScopeGame), or null while its file isn't in public/play/. */
 export const gameSrc = () => (inPublic("play/scope-game.html") ? "/play/scope-game.html" : null);
+
+/** The "how it works" animation (HowItWorks), or null while its file isn't in public/play/. */
+export const howSrc = () => (inPublic("play/how-it-works.html") ? "/play/how-it-works.html" : null);
 
 /** The 360 viewer to embed, or null while its file isn't in public/360/. */
 export function spin360(kind: keyof typeof SPIN_FILES): { src: string; poster: string | null } | null {

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Clip, clipSrc, Footer, gameSrc, Logo, spin360 } from "./_components/Site";
+import { Clip, clipSrc, Footer, gameSrc, howSrc, Logo, spin360 } from "./_components/Site";
+import { HowItWorks } from "./_components/HowItWorks";
 import { LazyClip } from "./_components/LazyClip";
 import { ReserveForm } from "./_components/OrderForms";
 import { Reveal } from "./_components/Reveal";
@@ -27,6 +28,7 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
   const spin = spin360("auto");
   const clip = clipSrc();
   const game = gameSrc();
+  const how = howSrc();
   return (
     <>
       <Link href="/hosts" className="sc-topbar">
@@ -68,14 +70,22 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
           </Reveal>
         </section>
 
+        {how && (
+          <section className="sc-section sc-try" aria-label="How the scope works">
+            <div className="sc-wrap">
+              <HowItWorks src={how} />
+            </div>
+          </section>
+        )}
+
         {game && (
           <section className="sc-section sc-try" id="try" aria-labelledby="try-title">
             <div className="sc-wrap sc-stack">
               <h2 className="sc-when" id="try-title">try the scope</h2>
-              <p className="sc-text">30 seconds. hit everything you can on camera.</p>
+              <p className="sc-text">get 60 points in 30 seconds and win 10% off.</p>
               <ScopeGame src={game} poster="/play/poster.webp" />
               <p className="sc-text sc-try__app">
-                <strong>a free app is coming soon.</strong> crosshair, filters and zoom like this. no account.
+                <strong>a free app is coming soon.</strong> crosshair, filters and zoom. no account.
               </p>
             </div>
           </section>
