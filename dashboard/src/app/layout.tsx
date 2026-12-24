@@ -11,18 +11,18 @@ const body = Nunito({ variable: "--font-body", subsets: ["latin"] });
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.splashycam.shop"),
   title: "Splashy Cam",
-  description: "A phone mount for any water gun. Film your kills hands free.",
+  description: "Put a scope on your water gun. Your phone clips on top or on the side and films every kill.",
   openGraph: {
     type: "website",
     siteName: "Splashy Cam",
     url: "/",
     title: "Splashy Cam",
-    description: "A phone mount for any water gun. Film your kills hands free.",
+    description: "Put a scope on your water gun. Your phone clips on top or on the side and films every kill.",
   },
   twitter: {
     card: "summary_large_image",
     title: "Splashy Cam",
-    description: "A phone mount for any water gun. Film your kills hands free.",
+    description: "Put a scope on your water gun. Your phone clips on top or on the side and films every kill.",
   },
 };
 

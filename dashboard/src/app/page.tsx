@@ -1,19 +1,21 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Clip, clipSrc, Footer, Logo, spin360 } from "./_components/Site";
+import { Clip, clipSrc, Footer, gameSrc, Logo, spin360 } from "./_components/Site";
 import { LazyClip } from "./_components/LazyClip";
 import { ReserveForm } from "./_components/OrderForms";
+import { Questions } from "./_components/Questions";
 import { Reveal } from "./_components/Reveal";
+import { ScopeGame } from "./_components/ScopeGame";
 import { Spin360 } from "./_components/Spin360";
 import { StickyBuy } from "./_components/StickyBuy";
 import { buyHref, priceLines } from "@/lib/store";
 import { firstParam, getStorefront } from "@/lib/storefront";
 
 const BENEFITS: { title: string; text: string }[] = [
+  { title: "aim through your phone", text: "it sits on top like a scope." },
+  { title: "films every kill", text: "your phone's already rolling before they see you." },
   { title: "clips onto any water gun", text: "pistols, soakers, the big ones. snaps on in seconds." },
-  { title: "never miss filming a kill", text: "your phone's already rolling before they see you." },
-  { title: "films from the gun's pov", text: "every shot, straight down the barrel." },
-  { title: "made for senior assassin", text: "proof nobody can argue with." },
+  { title: "top scope or side scope", text: "same mount, your call." },
   { title: "free shipping", text: "nothing extra at checkout." },
 ];
 
@@ -25,6 +27,7 @@ type SearchParams = PageProps<"/">["searchParams"];
 export default function ProductPage({ searchParams }: PageProps<"/">) {
   const spin = spin360("auto");
   const clip = clipSrc();
+  const game = gameSrc();
   return (
     <>
       <Link href="/hosts" className="sc-topbar">
@@ -36,10 +39,13 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
             <div className="sc-heroGrid__logo">
               <Logo />
             </div>
-            <h1 className="sc-title sc-pitch sc-heroGrid__pitch">A phone mount for any water gun. Film your kills hands free.</h1>
+            <div className="sc-heroGrid__pitch">
+              <h1 className="sc-title sc-pitch sc-heroGrid__headline">put a scope on your water gun.</h1>
+              <p className="sc-text">your phone clips on top or on the side. film every kill hands free.</p>
+            </div>
             <div className="sc-heroGrid__visual">
               {spin ? (
-                <Spin360 src={spin.src} poster={spin.poster} title="Splashy Cam, spinning 360°" drag priority />
+                <Spin360 src={spin.src} poster={spin.poster} title="Splashy Cam on a water gun, 3D view" drag priority modes />
               ) : (
                 <Clip />
               )}
@@ -62,6 +68,25 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
             ))}
           </Reveal>
         </section>
+
+        <section className="sc-section sc-try" aria-label="Questions">
+          <div className="sc-wrap">
+            <Questions how />
+          </div>
+        </section>
+
+        {game && (
+          <section className="sc-section sc-try" id="try" aria-labelledby="try-title">
+            <div className="sc-wrap sc-stack">
+              <h2 className="sc-when" id="try-title">try the scope</h2>
+              <p className="sc-text">get 60 points in 30 seconds and win 10% off.</p>
+              <ScopeGame src={game} poster="/play/poster.webp" />
+              <p className="sc-text sc-try__app">
+                <strong>a free app is coming soon.</strong> crosshair, filters and zoom. no account.
+              </p>
+            </div>
+          </section>
+        )}
 
         {spin && clip && (
           <section className="sc-section sc-action" aria-label="See it in action">

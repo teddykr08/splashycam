@@ -7,7 +7,7 @@
  */
 import { randomInt } from "node:crypto";
 import { makeHostCode } from "./admin-view";
-import { DISCOUNT_CODE } from "./attribution";
+import { DISCOUNT_CODE, GAME_CODE } from "./attribution";
 import { HOST_CUT_CENTS, payoutWeekStart } from "./rules";
 import type { Db } from "./supabase/admin";
 
@@ -15,8 +15,8 @@ export const SITE = "https://www.splashycam.shop";
 
 /** Paths the site already uses (or may), so a rep can't take them as a slug. */
 export const RESERVED_SLUGS = new Set([
-  "360", "admin", "api", "buy", "cart", "checkout", "h", "help", "host", "hosts", "icon", "login",
-  "o", "order", "orders", "privacy", "rep", "reps", "shop", "story", "terms", "www",
+  "360", "admin", "api", "buy", "cart", "checkout", "game", "h", "help", "host", "hosts", "how", "icon", "login",
+  "o", "order", "orders", "play", "privacy", "rep", "reps", "shop", "story", "terms", "www",
 ]);
 
 /** "  Ontario " → "ontario"; null if it can't be a slug (or is reserved). */
@@ -28,7 +28,7 @@ export function parseSlug(raw: unknown): string | null {
 /** " ontario2 " → "ONTARIO2"; null if Shopify wouldn't take it as a code here. */
 export function parseRepCode(raw: unknown): string | null {
   const s = String(raw ?? "").trim().toUpperCase();
-  return DISCOUNT_CODE.test(s) ? s : null;
+  return s !== GAME_CODE && DISCOUNT_CODE.test(s) ? s : null;
 }
 
 export const repLink = (slug: string) => `${SITE}/${slug}`;

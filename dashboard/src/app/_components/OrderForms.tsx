@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { reserve, startCheckout, type CheckoutState, type ReserveState } from "../actions";
 import type { ReservationField } from "@/lib/launch";
-import { HOST_CODE_OFF_CENTS, HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
+import { GAME_CODE, GAME_CODE_OFF_CENTS, GAME_CODE_OFF_PERCENT, HOST_CODE_OFF_CENTS, HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
 import { UNIT_PRICE_CENTS, type Delivery } from "@/lib/rules";
 import { FIRST_DROP_NOTE, MAX_QUANTITY, priceText } from "@/lib/store";
 import { VARIANT_TITLES } from "@/lib/variants";
@@ -136,13 +136,19 @@ const checkoutInitial: CheckoutState = { status: "idle" };
  * offered) + quantity 1-MAX_QUANTITY → total → Shopify checkout via the
  * existing cart permalink, with the host link as a hidden field.
  */
-export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delivery, string> }) {
+export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: Record<Delivery, string>; won?: boolean }) {
   const [state, action, pending] = useActionState(startCheckout, checkoutInitial);
   const [qty, setQty] = useState(1);
   const [picked, setPicked] = useState<Delivery | undefined>(visit.options.length === 1 ? visit.options[0] : undefined);
   // The rep's code takes 12.5% off each Ship to me unit at checkout; show the same total here,
   // with the full price crossed out next to it.
-  const off = visit.discountCode && (picked ?? "alone") === "alone" ? HOST_CODE_OFF_CENTS : 0;
+  // Winning the scope game takes 10% off instead, when there's no rep code.
+  const code = visit.discountCode
+    ? { name: visit.discountCode, percent: HOST_CODE_OFF_PERCENT, cents: HOST_CODE_OFF_CENTS }
+    : won
+      ? { name: GAME_CODE, percent: GAME_CODE_OFF_PERCENT, cents: GAME_CODE_OFF_CENTS }
+      : null;
+  const off = code && (picked ?? "alone") === "alone" ? code.cents : 0;
   const unit = UNIT_PRICE_CENTS[picked ?? "alone"] - off;
   const total = priceText(unit * qty);
   const fullTotal = priceText(UNIT_PRICE_CENTS[picked ?? "alone"] * qty);
@@ -152,6 +158,7 @@ export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delive
   return (
     <form action={action} className="sc-card sc-order-form sc-buyform">
       {visit.hostCode && <input type="hidden" name="host" value={visit.hostCode} />}
+      {won && <input type="hidden" name="game" value="1" />}
       <DeliveryChoice options={visit.options} prices={prices} onPick={setPicked} />
       <div className="sc-field-group">
         <label className="sc-label" htmlFor="quantity">
@@ -184,9 +191,9 @@ export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delive
           </button>
         </div>
       </div>
-      {off > 0 && (
+      {off > 0 && code && (
         <p className="sc-codeline">
-          code <strong>{visit.discountCode}</strong> applied · {HOST_CODE_OFF_PERCENT}% off · you save {saved}
+          code <strong>{code.name}</strong> applied · {code.percent}% off · you save {saved}
         </p>
       )}
       <p className="sc-total" aria-live="polite">
@@ -205,7 +212,7 @@ export function BuyForm({ visit, prices }: { visit: Visit; prices: Record<Delive
       <button className="sc-btn sc-btn--wide sc-buynow sc-buynow--checkout" type="submit" disabled={pending}>
         {pending ? "One sec…" : `Checkout · ${total}`}
       </button>
-      {!visit.discountCode && <p className="sc-hint sc-codehint">have a rep code? enter it at checkout before you pay.</p>}
+      {!code && <p className="sc-hint sc-codehint">have a rep code? enter it at checkout before you pay.</p>}
     </form>
   );
 }

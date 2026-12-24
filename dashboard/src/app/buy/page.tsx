@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Clip, Footer, Logo, spin360 } from "../_components/Site";
 import { BuyForm, ReserveForm } from "../_components/OrderForms";
+import { Questions } from "../_components/Questions";
 import { Spin360 } from "../_components/Spin360";
 import { priceLines } from "@/lib/store";
 import { firstParam, getStorefront } from "@/lib/storefront";
 
 export const metadata: Metadata = {
   title: "Buy Splashy Cam",
-  description: "A phone mount for any water gun. Film your kills hands free.",
+  description: "Put a scope on your water gun. Your phone clips on top or on the side and films every kill.",
 };
 
 // The simple buy page behind every "Buy now": product, drag-to-rotate 360,
@@ -23,13 +24,14 @@ export default function BuyPage({ searchParams }: PageProps<"/buy">) {
           <div className="sc-wrap sc-stack">
             <Logo href="/" />
             <h1 className="sc-title sc-pitch">Splashy Cam</h1>
-            <p className="sc-text sc-buypage__sub">the phone mount for any water gun.</p>
+            <p className="sc-text sc-buypage__sub">your phone goes on top or on the side. same mount.</p>
             {spin ? <Spin360 src={spin.src} poster={spin.poster} title="Splashy Cam 360° view, drag to rotate" drag priority /> : <Clip small />}
             <div className="sc-signup" id="get-yours">
               <Suspense fallback={<div className="sc-order-placeholder" aria-busy="true" />}>
                 <BuyPanel searchParams={searchParams} />
               </Suspense>
             </div>
+            <Questions />
           </div>
         </section>
       </main>
@@ -39,8 +41,10 @@ export default function BuyPage({ searchParams }: PageProps<"/buy">) {
 }
 
 async function BuyPanel({ searchParams }: { searchParams: PageProps<"/buy">["searchParams"] }) {
-  const { visit, state } = await getStorefront(firstParam((await searchParams).host));
-  if (state === "open") return <BuyForm visit={visit} prices={priceLines()} />;
+  const params = await searchParams;
+  const { visit, state } = await getStorefront(firstParam(params.host));
+  // ?win=1: they beat the scope game (10% off, unless a rep's code is on).
+  if (state === "open") return <BuyForm visit={visit} prices={priceLines()} won={firstParam(params.win) === "1"} />;
   if (state === "soldout") {
     return (
       <>
