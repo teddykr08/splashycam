@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 
 type ScopeMode = "top" | "side";
 
+/** The buy page's tour, in the viewer's own order (VIEWS in public/360/splashycam_scope.html). */
+const TOUR = ["side scope", "side scope, on a gun", "top scope", "top scope, on a gun", "top scope, leg off", "leg off, on a gun"] as const;
+
 /**
  * A 360 viewer from public/360/ in an iframe. The still frame (or a soft
  * placeholder) shows first; the iframe only mounts once the box is near the
@@ -19,6 +22,7 @@ export function Spin360({
   drag = false,
   priority = false,
   modes = false,
+  tour = false,
 }: {
   src: string;
   poster: string | null;
@@ -29,17 +33,26 @@ export function Spin360({
   priority?: boolean;
   /** The hero: a "top scope / side scope" switch under the viewer (starts on top). */
   modes?: boolean;
+  /** The buy page: fades through every way to wear it. Tap for the next one, drag to spin. */
+  tour?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [mounted, setMounted] = useState(false);
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<ScopeMode>("top");
+  const [view, setView] = useState(0);
 
   // Tell the viewer which way the phone is mounted (also right after it loads).
   useEffect(() => {
     if (modes && ready) frame.current?.contentWindow?.postMessage(`sc360:${mode}`, window.location.origin);
   }, [modes, ready, mode]);
+
+  // The viewer changes views by itself too, and says so (see onMessage).
+  const go = (next: number) => {
+    const n = (next + TOUR.length) % TOUR.length;
+    frame.current?.contentWindow?.postMessage(`sc360:view:${n}`, window.location.origin);
+  };
 
   const choose = (next: ScopeMode) => {
     setMode(next);
@@ -89,7 +102,9 @@ export function Spin360({
   // public/360/). Until then, or for good if WebGL fails, the still frame stays.
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (e.origin === window.location.origin && e.source === frame.current?.contentWindow && e.data === "sc360:ready") setReady(true);
+      if (e.origin !== window.location.origin || e.source !== frame.current?.contentWindow || typeof e.data !== "string") return;
+      if (e.data === "sc360:ready") setReady(true);
+      else if (e.data.startsWith("sc360:view:")) setView(Number(e.data.slice("sc360:view:".length)));
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -113,7 +128,7 @@ export function Spin360({
       {mounted && (
         <iframe
           ref={frame}
-          src={`${src}?embed=1`}
+          src={`${src}?embed=1${tour ? "&views=1" : ""}`}
           title={title}
           className="sc-spin__frame"
           tabIndex={drag ? undefined : -1}
@@ -122,12 +137,35 @@ export function Spin360({
       )}
       {drag && (
         <p className="sc-spin__hint" aria-hidden="true">
-          drag to spin
+          {tour ? "tap or drag" : "drag to spin"}
         </p>
       )}
     </div>
   );
 
+  if (tour) {
+    return (
+      <div className="sc-scope">
+        {viewer}
+        <div className="sc-tour" role="group" aria-label="Ways to mount it">
+          <button type="button" className="sc-tour__arrow" aria-label="Previous view" disabled={!ready} onClick={() => go(view - 1)}>
+            ‹
+          </button>
+          <div className="sc-tour__middle">
+            <p className="sc-tour__label">{TOUR[view]}</p>
+            <div className="sc-tour__dots" aria-hidden="true">
+              {TOUR.map((label, i) => (
+                <span key={label} data-on={i === view || undefined} />
+              ))}
+            </div>
+          </div>
+          <button type="button" className="sc-tour__arrow" aria-label="Next view" disabled={!ready} onClick={() => go(view + 1)}>
+            ›
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (!modes) return viewer;
   return (
     <div className="sc-scope">

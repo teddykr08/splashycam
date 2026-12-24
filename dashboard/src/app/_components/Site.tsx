@@ -9,7 +9,7 @@ export const LOGO_FILES = ["logo.webp", "logo.png", "logo.jpg"] as const;
 export const INSTAGRAM = "splashycam.shop";
 // The 360 viewers and their assets live in dashboard/public/360/. Until they're
 // there, the pages fall back to the clip.
-export const SPIN_FILES = { auto: "360/splashycam_scope.html", drag: "360/splashycam_360.html" } as const;
+export const SPIN_FILES = { auto: "360/splashycam_scope.html", drag: "360/splashycam_scope.html" } as const;
 // Still frame shown until the 360 has loaded (and on slow connections).
 const SPIN_POSTERS = ["360/scope.webp", "360/poster.webp", "360/poster.jpg", "360/poster.png"];
 
@@ -49,7 +49,7 @@ export const howSrc = () => (inPublic("play/how-it-works.html") ? "/play/how-it-
 /** The 360 viewer to embed, or null while its file isn't in public/360/. */
 export function spin360(kind: keyof typeof SPIN_FILES): { src: string; poster: string | null } | null {
   if (!inPublic(SPIN_FILES[kind])) return null;
-  const poster = kind === "drag" ? "360/mount.webp" : SPIN_POSTERS.find(inPublic);
+  const poster = kind === "drag" ? "360/tour.webp" : SPIN_POSTERS.find(inPublic);
   return { src: `/${SPIN_FILES[kind]}`, poster: poster ? `/${poster}` : null };
 }
 

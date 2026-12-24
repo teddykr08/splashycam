@@ -1426,6 +1426,77 @@ body {
   outline-offset: 2px;
 }
 
+/* buy page tour: arrows, label and dots under the viewer */
+.sc-tour {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(100%, 420px);
+}
+
+.sc-tour__arrow {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0 0 5px;
+  border: var(--sc-outline) solid var(--sc-ink);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 3px 3px 0 var(--sc-ink);
+  color: inherit;
+  font-family: var(--sc-display);
+  font-size: 1.8rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sc-tour__arrow:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sc-tour__arrow:focus-visible {
+  outline: 3px solid var(--sc-sky);
+  outline-offset: 2px;
+}
+
+.sc-tour__middle {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.sc-tour__label {
+  margin: 0;
+  font-family: var(--sc-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.sc-tour__dots {
+  display: flex;
+  gap: 7px;
+}
+
+.sc-tour__dots span {
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--sc-ink);
+  border-radius: 50%;
+  background: #fff;
+}
+
+.sc-tour__dots span[data-on] {
+  background: var(--sc-orange);
+}
+
+.sc-buypage__box {
+  font-size: 1rem;
+}
+
 /* scope mini-game */
 .sc-try {
   padding-block-end: 0;

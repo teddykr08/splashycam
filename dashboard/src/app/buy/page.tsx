@@ -25,7 +25,8 @@ export default function BuyPage({ searchParams }: PageProps<"/buy">) {
             <Logo href="/" />
             <h1 className="sc-title sc-pitch">Splashy Cam</h1>
             <p className="sc-text sc-buypage__sub">your phone goes on top or on the side. same mount.</p>
-            {spin ? <Spin360 src={spin.src} poster={spin.poster} title="Splashy Cam 360° view, drag to rotate" drag priority /> : <Clip small />}
+            {spin ? <Spin360 src={spin.src} poster={spin.poster} title="Splashy Cam mount, 3D view" drag priority tour /> : <Clip small />}
+            <p className="sc-text sc-buypage__box">you get the mount and strap. water gun and phone not included.</p>
             <div className="sc-signup" id="get-yours">
               <Suspense fallback={<div className="sc-order-placeholder" aria-busy="true" />}>
                 <BuyPanel searchParams={searchParams} />
