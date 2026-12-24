@@ -1156,7 +1156,12 @@ body {
 }
 
 .sc-heroGrid__pitch {
-  font-size: clamp(1.6rem, 6.6vw, 3.1rem);
+  display: grid;
+  gap: 8px;
+}
+
+.sc-heroGrid__headline {
+  font-size: clamp(1.9rem, 8.4vw, 3.6rem);
 }
 
 .sc-heroGrid__cta {
@@ -1171,7 +1176,7 @@ body {
 
 /* phones: keep the visual short enough that Buy now stays above the fold */
 .sc-heroGrid__visual .sc-spin {
-  width: min(100%, 38svh, 340px);
+  width: min(100%, 32svh, 340px);
 }
 
 .sc-heroGrid__visual .sc-clip {
@@ -1377,6 +1382,94 @@ body {
   font-size: 0.85rem;
   font-weight: 700;
   pointer-events: none;
+  translate: -50% 0;
+}
+
+/* hero viewer + "top scope / side scope" switch */
+.sc-scope {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+.sc-scope__switch {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: var(--sc-outline) solid var(--sc-ink);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 3px 3px 0 var(--sc-ink);
+}
+
+.sc-scope__switch button {
+  min-height: 44px;
+  padding-inline: 18px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font-family: var(--sc-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sc-scope__switch button[aria-pressed="true"] {
+  background: var(--sc-orange);
+}
+
+.sc-scope__switch button:focus-visible,
+.sc-game__start:focus-visible {
+  outline: 3px solid var(--sc-sky);
+  outline-offset: 2px;
+}
+
+/* scope mini-game */
+.sc-try {
+  padding-block-end: 0;
+}
+
+.sc-try__app {
+  max-width: 34ch;
+}
+
+.sc-game {
+  width: 100%;
+  height: min(76svh, 660px);
+  overflow: hidden;
+  border: var(--sc-outline) solid var(--sc-ink);
+  border-radius: var(--sc-radius);
+  background: var(--sc-ink);
+  box-shadow: var(--sc-shadow) var(--sc-shadow) 0 var(--sc-ink);
+}
+
+.sc-game__frame,
+.sc-game__start {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.sc-game__start {
+  position: relative;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.sc-game__start img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sc-game__play {
+  position: absolute;
+  inset: auto auto 24% 50%;
+  min-width: 170px;
   translate: -50% 0;
 }
 

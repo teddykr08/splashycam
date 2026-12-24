@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+type ScopeMode = "top" | "side";
+
 /**
  * A 360 viewer from public/360/ in an iframe. The still frame (or a soft
  * placeholder) shows first; the iframe only mounts once the box is near the
@@ -16,6 +18,7 @@ export function Spin360({
   title,
   drag = false,
   priority = false,
+  modes = false,
 }: {
   src: string;
   poster: string | null;
@@ -24,11 +27,24 @@ export function Spin360({
   drag?: boolean;
   /** Above the fold: fetch the still frame early (it's the LCP image). */
   priority?: boolean;
+  /** The hero: a "top scope / side scope" switch under the viewer (starts on top). */
+  modes?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [mounted, setMounted] = useState(false);
   const [ready, setReady] = useState(false);
+  const [mode, setMode] = useState<ScopeMode>("top");
+
+  // Tell the viewer which way the phone is mounted (also right after it loads).
+  useEffect(() => {
+    if (modes && ready) frame.current?.contentWindow?.postMessage(`sc360:${mode}`, window.location.origin);
+  }, [modes, ready, mode]);
+
+  const choose = (next: ScopeMode) => {
+    setMode(next);
+    setMounted(true);
+  };
 
   useEffect(() => {
     const el = box.current;
@@ -79,7 +95,7 @@ export function Spin360({
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  return (
+  const viewer = (
     <div ref={box} className={`sc-spin${drag ? " sc-spin--drag" : ""}`} data-ready={ready || undefined}>
       {poster ? (
         // eslint-disable-next-line @next/next/no-img-element
@@ -109,6 +125,20 @@ export function Spin360({
           drag to spin
         </p>
       )}
+    </div>
+  );
+
+  if (!modes) return viewer;
+  return (
+    <div className="sc-scope">
+      {viewer}
+      <div className="sc-scope__switch" role="group" aria-label="Where the phone goes">
+        {(["top", "side"] as const).map((m) => (
+          <button key={m} type="button" aria-pressed={mode === m} onClick={() => choose(m)}>
+            {m} scope
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
