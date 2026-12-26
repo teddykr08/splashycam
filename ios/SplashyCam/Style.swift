@@ -75,20 +75,50 @@ struct Ink: Codable, Equatable {
     }
 }
 
+enum HUDItem: String, Codable {
+    case rec, corners, speed, filter, orientation
+}
+
 struct Options: Codable, Equatable {
     var version = 1
     var face = Face.off, look = Look.none
-    var raise = true, volume = true, zoom = true, timer = true
+    var raiseChoiceMade: Bool? = true
+    var raise = false, volume = true, zoom = true, timer = true
     var clock = false, decoration = true
+    // Older settings have no export preference. The camera clock is independent.
+    private var hideTimestamp: Bool?
+    var showTimestamp: Bool {
+        get { hideTimestamp != true }
+        set { hideTimestamp = newValue ? nil : true }
+    }
+    // Absent in older settings, where all five items were visible.
+    var hiddenHUD: Set<HUDItem>?
+    var showMeAtEnd: Bool?
+    var filmMeToo: Bool?
+    var captureFace: Face {
+        scope ? (filmMeToo == true && Capture.supportsScopePair ? .bubble : .off) : face
+    }
+    var sightEnabled: Bool?
+    var scope: Bool { sightEnabled ?? true }
+    var leftHanded: Bool?
+    var sights: [String: Sight]?
+    func shows(_ item: HUDItem) -> Bool { hiddenHUD?.contains(item) != true }
     var ink = Ink()
     static let key = "SplashyCam.v1"
     static func load() -> Options {
         let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: key), let decoded = try? JSONDecoder().decode(Options.self, from: data),
-           decoded.version == 1 { return decoded }
+        if let data = defaults.data(forKey: key), var decoded = try? JSONDecoder().decode(Options.self, from: data),
+           decoded.version == 1 {
+            // Older builds enabled this by default. Preserve an explicit off choice.
+            if decoded.raiseChoiceMade == nil {
+                decoded.raiseChoiceMade = true
+                decoded.raise = false
+                decoded.persist()
+            }
+            return decoded
+        }
         var o = Options()
         o.face = Face(rawValue: defaults.string(forKey: "front") ?? "") ?? .off
-        o.raise = defaults.object(forKey: "raise") as? Bool ?? true
         o.decoration = defaults.object(forKey: "clipCrosshair") as? Bool ?? true
         o.persist()
         return o
@@ -133,7 +163,7 @@ struct InkEditor: View {
     private var adjustments: some View {
         ScrollView {
             VStack(spacing: 16) {
-                Toggle("include in saved clips", isOn: $enabled).tint(.sky)
+                Toggle("show in scope clips", isOn: $enabled).tint(.sky)
                 Picker("Crosshair style", selection: $ink.style) {
                     ForEach(Mark.allCases, id: \.self) { style in
                         Text(style.rawValue).tag(style)

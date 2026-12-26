@@ -71,7 +71,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 2720;
+				LastUpgradeCheck = 2730;
 			};
 			buildConfigurationList = 00000000000000000000000A /* Build configuration list for PBXProject "SplashyCam" */;
 			compatibilityVersion = "Xcode 16.0";
@@ -115,6 +115,7 @@
 		00000000000000000000000C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
 				CLANG_WARN_BOOL_CONVERSION = YES;
@@ -159,6 +160,7 @@
 		00000000000000000000000D /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
 				CLANG_WARN_BOOL_CONVERSION = YES;
@@ -206,11 +208,12 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
+				DEVELOPMENT_TEAM = TV89GPX2KS;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Launch.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Splashy Cam";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Record video with the rear camera. Bubble and Split also show and record the front camera.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Record rear video. The front camera can record alongside it or capture a short reaction after you stop.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record sound with your videos.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "Detect when you lift and lower your phone to start and stop recording.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save finished clips to Photos when you tap Save.";
@@ -231,11 +234,12 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
+				DEVELOPMENT_TEAM = TV89GPX2KS;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Launch.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Splashy Cam";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Record video with the rear camera. Bubble and Split also show and record the front camera.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Record rear video. The front camera can record alongside it or capture a short reaction after you stop.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record sound with your videos.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "Detect when you lift and lower your phone to start and stop recording.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save finished clips to Photos when you tap Save.";

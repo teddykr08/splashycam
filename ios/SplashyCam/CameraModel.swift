@@ -26,14 +26,91 @@ final class CameraModel: ObservableObject {
     @Published var state: State = .loading
     @Published var camera: Capture?
     @Published private(set) var transitionFeed: PreviewFeed?
+    @Published private(set) var frontPaused = false
     private var requestedFront = false
-    private var raiseEnabled = true
+    private var raiseEnabled = false
     @Published var problem = ""
     @Published var settings = false
-    @Published var previewing = false
     @Published var factor: CGFloat = 1
     @Published var startTime = Date()
-    @Published var turn = 0
+    @Published var turn = 0 { didSet { refreshSight() } }
+    @Published var zeroing = false
+    @Published var sightMessage = ""
+    private var preferences = Options()
+    var sightKey: String { "\(Sight.model).\(camera?.lens ?? "main").\(turn)" }
+
+    func refreshSight(_ options: Options? = nil) {
+        if let options { preferences = options }
+        guard let camera else { return }
+        let angle = preferences.scope ? (preferences.sights?[sightKey] ?? Sight.automatic(lens: camera.lens, turn: turn)) : nil
+        let crop = camera.crop(zoom: factor, sight: angle, turn: preferences.scope ? turn : nil)
+        camera.frame(crop)
+        sightMessage = crop.limited ? "phone looks crooked, straighten it in the mount." : ""
+    }
+
+    func calibrate(_ tap: CGPoint, size: CGSize, options: inout Options) {
+        guard options.scope, let camera, state == .idle else { return }
+        let angle = options.sights?[sightKey] ?? Sight.automatic(lens: camera.lens, turn: turn)
+        let (result, limited) = camera.crop(zoom: factor, sight: angle, turn: turn).calibrate(tap, in: size, turn: turn)
+        if options.sights == nil { options.sights = [:] }
+        options.sights?[sightKey] = result
+        refreshSight(options)
+        sightMessage = limited ? "phone looks crooked, straighten it in the mount." : "Spray again to check"
+    }
+    enum ClipAction { case play, edit, save }
+    var action: ClipAction?
+    @Published var lowStorage = false
+    @Published var showingRecent = false
+    @Published var recent = [RecentClip]()
+    @Published var recentError = ""
+    private var finishTask = UIBackgroundTaskIdentifier.invalid
+
+    func refreshRecent() {
+        do { recent = try RecentClips.shared.list() }
+        catch { recentError = error.localizedDescription }
+    }
+
+    func reopen(_ item: RecentClip, action: ClipAction) {
+        guard item.expires > Date(), FileManager.default.fileExists(atPath: item.url.path) else {
+            refreshRecent()
+            recentError = "This clip is no longer available."
+            return
+        }
+        self.action = action
+        state = .finishing
+        showingRecent = false
+        settings = false
+        close()
+        info = item.take
+        clip = item.url
+        Task {
+            await preparePlaybackAudio()
+            state = action == .play ? .review : .edit
+        }
+    }
+
+    @discardableResult
+    func checkStorage() -> Bool {
+        guard let bytes = RecentClips.availableBytes() else { return true }
+        lowStorage = bytes < 1_000_000_000
+        let critical = bytes < 150_000_000
+        if critical && state == .recording { stop() }
+        return !critical
+    }
+
+    @Published var targetName = RecentClips.shared.loadTarget()
+    @Published var targetError = ""
+
+    func updateTarget(_ input: String) {
+        targetName = input.components(separatedBy: .newlines).joined(separator: " ")
+        do {
+            try RecentClips.shared.saveTarget(targetName.trimmingCharacters(in: .whitespacesAndNewlines))
+            targetError = ""
+        } catch {
+            targetError = "Couldn’t save this name for next time."
+        }
+    }
+
     var info = Take()
     var clip: URL?
     var active = true
@@ -43,7 +120,7 @@ final class CameraModel: ObservableObject {
     private var lift = Lift()
     private var automatic = false
     private var observers = [NSObjectProtocol]()
-    var enabled: Bool { active && !settings && !previewing && (state == .idle || state == .recording) }
+    var enabled: Bool { active && !zeroing && !settings && (state == .idle || state == .recording) }
 
     // Bubble and Split share a session. Switching to or from Off rebuilds it.
     func applySettings(_ options: Options) async {
@@ -52,16 +129,17 @@ final class CameraModel: ObservableObject {
             if state == .loading { await open(options) }
             return
         }
-        if requestedFront != (options.face != .off) {
-            await open(options, keepingPreview: true)
+        if requestedFront != (options.captureFace != .off) || camera?.scope != options.scope {
+            await open(options, keepingPreview: true, magnification: factor * (camera?.base ?? 1))
             return
         }
         lift = Lift()
         raiseEnabled = options.raise
     }
 
-    func open(_ options: Options, keepingPreview: Bool = false) async {
-        let face = options.face
+    func open(_ options: Options, keepingPreview: Bool = false, magnification: CGFloat = 1) async {
+        let face = options.captureFace
+        let magnification = options.scope && face != .off ? 0.5 : magnification
         let previous = keepingPreview ? camera?.rearFeed : nil
         close()
         guard active else { return }
@@ -72,6 +150,7 @@ final class CameraModel: ObservableObject {
         let token = generation
         defer { if token == generation { transitionFeed = nil } }
         if !keepingPreview { turn = 0 }
+        frontPaused = false
         requestedFront = face != .off
         raiseEnabled = options.raise
         factor = 1
@@ -90,7 +169,7 @@ final class CameraModel: ObservableObject {
         }
         guard token == generation else { return }
         let result: Result<Capture,Error> = await withCheckedContinuation { continuation in
-            hardware.async { continuation.resume(returning: Result { try Capture.open(face: face, look: options.look, preview: preview) }) }
+            hardware.async { continuation.resume(returning: Result { try Capture.open(face: face, look: options.look, preview: preview, magnification: magnification, scope: options.scope) }) }
         }
         guard token == generation else {
             if case .success(let old) = result { hardware.async { old.session.stopRunning() } }
@@ -99,6 +178,17 @@ final class CameraModel: ObservableObject {
         switch result {
         case .success(let device):
             camera = device
+            if device.scope && requestedFront {
+                frontPaused = device.frontFeed == nil
+                device.monitorFront(on: hardware) { [weak self] in
+                    Task { @MainActor in
+                        guard let self, token == self.generation else { return }
+                        self.frontPaused = true
+                    }
+                }
+            }
+            factor = max(1, magnification / device.base)
+            refreshSight(options)
             state = .idle
             for notification in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] {
                 observers.append(NotificationCenter.default.addObserver(forName: notification, object: device.session,
@@ -107,6 +197,7 @@ final class CameraModel: ObservableObject {
                         guard let self, token == self.generation else { return }
                         if self.state == .recording || self.state == .starting { self.stop() }
                         else if self.state == .idle {
+                            self.zeroing = false
                             self.close()
                             self.state = .unavailable
                             self.problem = "Camera interrupted. Tap Retry when ready."
@@ -138,7 +229,16 @@ final class CameraModel: ObservableObject {
         }
     }
 
+    @Published private(set) var endingPending = false
+    @Published private(set) var endingStart: Date?
+    private var endingTimer: Task<Void, Never>?
+    private var endingCamera: Capture?
+    var endingFeed: PreviewFeed? { endingCamera?.rearFeed }
+
     func background() {
+        endingPending = false
+        endingTimer?.cancel()
+        zeroing = false
         active = false
         if state == .recording || state == .starting { stop() }
         if state == .idle || state == .loading { state = .loading; close() }
@@ -153,7 +253,7 @@ final class CameraModel: ObservableObject {
             let level = -sqrt(x*x + y*y)
             Task { @MainActor in
                 guard let self, self.active else { return }
-                if self.state == .idle && level < -0.65 {
+                if self.state == .idle && !self.zeroing && level < -0.65 {
                     let direction = abs(x) > abs(y) + 0.1 ? (x < 0 ? 1 : -1) : (abs(y) > abs(x) + 0.1 ? 0 : self.turn)
                     if direction != self.turn { self.turn = direction }
                 }
@@ -169,23 +269,46 @@ final class CameraModel: ObservableObject {
     func zoom(_ value: CGFloat) {
         guard let camera else { return }
         factor = min(camera.maxZoom, max(1, value))
-        let target = factor
-        hardware.async { camera.zoom(target) }
+        refreshSight()
+    }
+
+    func select(_ value: CGFloat, options: Options) {
+        guard let camera, enabled else { return }
+        let target: CGFloat = value == Capture.teleZoom ? value : value < 1 ? 0.5 : 1
+        if state == .idle && camera.base != target && !(camera.scope && requestedFront) {
+            Task {
+                guard enabled, state == .idle else { return }
+                await open(options, keepingPreview: true, magnification: value)
+            }
+        } else {
+            zoom(value / camera.base)
+        }
     }
 
     func toggle() {
         guard enabled else { return }
-        if state == .idle { start(auto: false) } else { stop() }
+        if state == .idle { start(auto: false) } else { stop(manual: true) }
     }
 
     func start(auto: Bool) {
         guard let camera, state == .idle else { return }
+        guard checkStorage() else {
+            fail(Failure("Storage is almost full. Free up space before recording."))
+            return
+        }
+        action = nil
         state = .starting
         automatic = auto
         startTime = Date()
-        info = Take(dual: camera.frontFeed != nil, turn: turn, date: startTime,
-                    zoom: factor * camera.base)
-        camera.start { error in
+        info = Take(dual: camera.frontFeed != nil && !frontPaused, turn: turn, date: startTime,
+                    zoom: factor * camera.base, targetName: targetName.trimmingCharacters(in: .whitespacesAndNewlines))
+        if camera.scope {
+            let angle = preferences.sights?[sightKey] ?? Sight.automatic(lens: camera.lens, turn: turn)
+            info.scope = ScopeRecording(sight: angle, field: camera.crop(zoom: factor, sight: angle, turn: turn).field, zoom: factor)
+        }
+        camera.start(take: info, interrupted: { [weak self] in
+            Task { @MainActor in self?.stop() }
+        }) { error in
             Task { @MainActor in
                 guard self.state == .starting else { return }
                 if let error { self.fail(error) }
@@ -194,22 +317,108 @@ final class CameraModel: ObservableObject {
         }
     }
 
-    func stop() {
+    // close() queues stopRunning() here first. Wait for the session handoff
+    // before presenting the player, without blocking the main thread.
+    func preparePlaybackAudio() async {
+        await withCheckedContinuation { continuation in
+            hardware.async {
+                dispatchPrecondition(condition: .notOnQueue(.main))
+                try? AVAudioSession.sharedInstance().setCategory(.playback)
+                continuation.resume()
+            }
+        }
+    }
+
+    func stop(manual: Bool = false) {
         guard let camera, state == .recording || state == .starting else { return }
         state = .finishing
+        endingPending = manual && active && preferences.showMeAtEnd == true && checkStorage()
+        // Also cover a normal stop immediately followed by locking the phone.
+        finishTask = UIApplication.shared.beginBackgroundTask(withName: "Finish recording") { [weak self] in
+            self?.endFinishTask()
+        }
         camera.stop { result in
             Task { @MainActor in
-                self.transitionFeed = nil
+                defer { self.endFinishTask() }
+                self.refreshRecent()
                 switch result {
                 case .success(let url):
+                    if let saved = self.recent.first(where: { $0.url == url }) { self.info = saved.take }
+                    if self.endingPending && self.active {
+                        self.endFinishTask()
+                        await self.recordEnding(for: url)
+                    }
+                    await self.preparePlaybackAudio()
+                    self.endingPending = false
+                    self.transitionFeed = nil
                     self.clip = url
                     self.state = .review
-                case .failure(let error): self.fail(error)
+                case .failure(let error): self.endingPending = false; self.fail(error)
                 }
             }
         }
         close()
         transitionFeed = camera.rearFeed
+    }
+
+    func stopEnding() {
+        if let endingTimer { endingTimer.cancel() }
+        else { endingPending = false }
+    }
+
+    // Called only after RecentClips.commit. No failure here can affect the original.
+    private func recordEnding(for original: URL) async {
+        let front: Capture? = await withCheckedContinuation { continuation in
+            hardware.async { continuation.resume(returning: try? Capture.openEnding()) }
+        }
+        guard let front else { return }
+        let interruptions = [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: front.session, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.endingPending = false
+                    self?.endingTimer?.cancel()
+                }
+            }
+        }
+        defer {
+            interruptions.forEach { NotificationCenter.default.removeObserver($0) }
+            endingStart = nil
+            endingCamera = nil
+            endingTimer = nil
+            hardware.async { front.session.stopRunning() }
+        }
+        guard active, endingPending else { return }
+        let ready: Bool = await withCheckedContinuation { continuation in
+            front.start(take: Take(turn: info.turn), interrupted: { [weak self] in
+                Task { @MainActor in
+                    self?.endingPending = false
+                    self?.endingTimer?.cancel()
+                }
+            }) { continuation.resume(returning: $0 == nil) }
+        }
+        guard ready else { return }
+        endingCamera = front
+        if active && endingPending {
+            endingStart = Date()
+            let timer = Task<Void, Never> { try? await Task.sleep(for: .seconds(3)) }
+            endingTimer = timer
+            await timer.value
+        }
+        endingStart = nil
+        let file: URL? = await withCheckedContinuation { continuation in
+            front.stop { continuation.resume(returning: try? $0.get()) }
+        }
+        guard let file else { return }
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard active, endingPending, (try? await Ending.load(file)) != nil,
+              active, endingPending else { return }
+        try? FileManager.default.moveItem(at: file, to: Ending.url(for: original))
+    }
+
+    private func endFinishTask() {
+        guard finishTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(finishTask)
+        finishTask = .invalid
     }
 
     private func fail(_ error: Error) {

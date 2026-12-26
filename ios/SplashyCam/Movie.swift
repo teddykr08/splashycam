@@ -29,7 +29,7 @@ enum Clips {
 }
 
 // A single synchronized movie holds the two full images side by side.
-// Only rendered versions leave the temporary directory.
+// Exports use separate temporary files.
 // All writer mutations happen on the same serial queue as the capture callbacks.
 final class Movie {
     let url: URL
@@ -42,14 +42,26 @@ final class Movie {
     var started = false
     var failed = false
 
-    init(width: Int, dual: Bool) throws {
+    private var take: Take
+    private var firstTime = CMTime.zero
+    private let temporary: Bool
+    init(width: Int, take: Take, temporary: Bool = false) throws {
+        self.temporary = temporary
+        self.take = take
+        let dual = take.dual
         self.dual = dual
         let packedWidth = dual ? width * 2 : width
         let height = width * 16 / 9
-        url = try Clips.destination()
+        url = try temporary ? Clips.destination() : RecentClips.shared.begin(take)
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        writer.movieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
         video = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: packedWidth, AVVideoHeightKey: height
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: packedWidth, AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoMaxKeyFrameIntervalDurationKey: 1,
+                AVVideoAverageBitRateKey: packedWidth * height * 12,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
+            ]
         ])
         audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: 1, AVSampleRateKey: 48000
@@ -76,24 +88,31 @@ final class Movie {
                                                         y: rect.midY - scaled.extent.midY)).cropped(to: rect)
     }
 
-    func append(_ rear: CIImage, face: CIImage?, time: CMTime, context: CIContext) {
-        guard video.isReadyForMoreMediaData else { return }
-        if !started { writer.startSession(atSourceTime: time); started = true }
+    @discardableResult
+    func append(_ rear: CIImage, face: CIImage?, time: CMTime, context: CIContext, zoom: CGFloat? = nil) -> CVPixelBuffer? {
+        guard video.isReadyForMoreMediaData else { return nil }
+        if !started { firstTime = time; writer.startSession(atSourceTime: time); started = true }
+        if let zoom, zoom != (take.scope?.changes.last?.factor ?? take.scope?.zoom) {
+            take.scope?.changes.append(.init(time: (time - firstTime).seconds, factor: zoom))
+        }
         var buffer: CVPixelBuffer?
         guard let pool = adaptor.pixelBufferPool,
               CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
-              let buffer else { failed = true; return }
+              let buffer else { failed = true; return nil }
         var frame = fill(rear, bounds)
-        if dual, let face {
-            let second = fill(face, bounds.offsetBy(dx: bounds.width, dy: 0))
+        if dual {
+            let rect = bounds.offsetBy(dx: bounds.width, dy: 0)
+            if face == nil && take.frontEnd == nil { take.frontEnd = (time - firstTime).seconds }
+            let second = face.map { fill($0, rect) } ?? CIImage(color: .black).cropped(to: rect)
             frame = second.composited(over: frame)
         }
         context.render(frame, to: buffer)
         if !adaptor.append(buffer, withPresentationTime: time) { failed = true }
+        return buffer
     }
 
     func finish(_ completion: @escaping (Result<URL, Error>) -> Void) {
-        guard started, !failed, writer.status == .writing else {
+        guard started, writer.status == .writing else {
             if writer.status == .writing { writer.cancelWriting() }
             completion(.failure(writer.error ?? Failure("No usable video. Try a longer clip or turn off the front camera.")))
             return
@@ -101,7 +120,13 @@ final class Movie {
         video.markAsFinished()
         audio.markAsFinished()
         writer.finishWriting { [self] in
-            if writer.status == .completed { completion(.success(url)) }
+            if writer.status == .completed { completion(Result {
+                if temporary { return url }
+                if take.scope != nil {
+                    try JSONEncoder().encode(take).write(to: url.deletingLastPathComponent().appendingPathComponent("take.json"), options: .atomic)
+                }
+                return try RecentClips.shared.commit(url)
+            }) }
             else { completion(.failure(writer.error ?? Failure("Recording failed."))) }
         }
     }

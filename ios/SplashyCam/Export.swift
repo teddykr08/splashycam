@@ -1,21 +1,39 @@
 import AVFoundation
 import UIKit
+import SwiftUI
 import Photos
 
-struct Take {
+struct Take: Codable {
     var dual = false
     var turn = 0
     var date = Date()
     var zoom: CGFloat = 1
+    var targetName: String?
+    var scope: ScopeRecording?
+    var frontEnd: Double?
 
     var videoOrientation: CGImagePropertyOrientation {
         turn == 0 ? .up : (turn > 0 ? .left : .right)
     }
 }
 
+enum StatsTime {
+    static func stamp(_ date: Date) -> String {
+        date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year(.twoDigits).hour().minute())
+    }
+
+    static func timer(_ seconds: Double) -> String {
+        let tenths = Int(max(0, seconds) * 10)
+        return String(format: "%02d:%02d:%02d.%d", tenths / 36000, tenths / 600 % 60,
+                      tenths / 10 % 60, tenths % 10)
+    }
+}
+
 enum Layout: String, CaseIterable {
     case stats, clean, bubble, reaction, original
-    var split: Bool { self == .reaction || self == .stats }
+    var usesStats: Bool { self == .stats || self == .reaction || self == .bubble }
+    var split: Bool { self == .reaction }
+    var fullFramePreview: Bool { self == .stats || self == .clean }
 }
 
 struct Cut {
@@ -35,53 +53,262 @@ struct Plan {
     var layout: Layout
     var cut: Cut
     var original = false
-    var size: CGSize {
-        if original { return take.turn == 0 ? CGSize(width: 1080, height: 1920) : CGSize(width: 1920, height: 1080) }
-        return CGSize(width: 1080, height: 1920)
+    var wideOverride: Bool?
+    var full = false
+    var ending: Ending?
+    var bubbleLeft = false
+    var scoped: Bool { take.scope != nil && !original && !full }
+    var wide: Bool { original ? take.turn != 0 : wideOverride ?? (take.scope == nil && take.turn != 0) }
+    var fillOverride: Bool?
+    var fillsRear: Bool { scoped || original || (fillOverride ?? (wide != (take.turn != 0))) }
+    var hasFace: Bool { take.dual && cut.start < (take.frontEnd ?? .infinity) }
+    var size: CGSize { wide ? CGSize(width: 1920, height: 1080) : CGSize(width: 1080, height: 1920) }
+    // Split reserves a separate footer for the metrics and credit.
+    var upper: CGRect {
+        wide ? CGRect(x: 0, y: 300, width: 1120, height: 780)
+             : CGRect(x: 0, y: 912, width: 1080, height: 1008)
     }
-    var upper: CGRect { CGRect(x: 0,y: 828,width: 1080,height: 1010) }
-    var lower: CGRect { CGRect(x: 0,y: 78,width: 1080,height: 746) }
+    var lower: CGRect {
+        wide ? CGRect(x: 1124, y: 300, width: 796, height: 596)
+             : CGRect(x: 0, y: 300, width: 1080, height: 608)
+    }
+    var rearPanel: CGRect { !original && layout.split ? upper : CGRect(origin: .zero, size: size) }
+
+    // Movie stores each camera as 9:16. Calibration is angular, so the
+    // normalized shift is identical at every recording resolution and zoom.
+    private var projectedAim: CGPoint {
+        let panel = rearPanel
+        let center = CGPoint(x: panel.midX, y: panel.midY)
+        guard full, let scope = take.scope else { return center }
+        let sensor = CGSize(width: 1080, height: 1920)
+        let shift = scope.crop(size: sensor, turn: take.turn, seconds: cut.start).shift
+        let turn = CGFloat(take.turn)
+        let source = turn == 0 ? sensor : CGSize(width: sensor.height, height: sensor.width)
+        let sx = panel.width / source.width, sy = panel.height / source.height
+        let scale = fillsRear ? max(sx, sy) : min(sx, sy)
+        // UIKit is top-down, Core Image is bottom-up.
+        let dx = turn == 0 ? shift.x : turn * shift.y
+        let dy = turn == 0 ? -shift.y : turn * shift.x
+        return CGPoint(x: center.x + dx * scale, y: center.y + dy * scale)
+    }
+
+    // At extreme zero offsets a narrow Fill crop could cut off the aim.
+    // Pan the image and the reticle together only as far as necessary.
+    var rearPan: CGPoint {
+        guard full, !original, fillsRear, take.scope != nil else { return .zero }
+        let point = projectedAim
+        let safe = rearPanel.insetBy(dx: 120, dy: 120)
+        return CGPoint(x: min(safe.maxX, max(safe.minX, point.x)) - point.x,
+                       y: min(safe.maxY, max(safe.minY, point.y)) - point.y)
+    }
+
+    var aim: CGPoint {
+        let point = projectedAim, pan = rearPan
+        return CGPoint(x: point.x + pan.x, y: point.y + pan.y)
+    }
+
+    static let statsCard = CGRect(x: 64, y: 1610, width: 952, height: 166)
+
+    enum HUDLayer { case fixed, timer, clock }
+
+    // The live canvas and movie compositor share these coordinates and type styles.
+    func drawStats(_ layer: HUDLayer, elapsed: Double = 0, canvas: CGSize) {
+        let navy = UIColor(Color.navy)
+        let cream = UIColor(Color.cream)
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.setShadow(offset: CGSize(width: 2, height: 3), blur: 4, color: navy.cgColor)
+
+        func text(_ string: String, in rect: CGRect, size: CGFloat, headline: Bool = false) {
+            let font: UIFont = headline
+                ? (UIFont(name: "Fredoka-Bold", size: size) ?? .systemFont(ofSize: size, weight: .bold))
+                : .monospacedSystemFont(ofSize: size, weight: .bold)
+            let value = NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: cream])
+            let bounds = value.size()
+            let scale = min(1, rect.width / max(1, bounds.width))
+            context.saveGState()
+            context.translateBy(x: rect.midX, y: rect.midY)
+            context.scaleBy(x: scale, y: scale)
+            let origin = CGPoint(x: -bounds.width / 2, y: -bounds.height / 2)
+            // Paint the fill last so overlapping strokes in Fredoka stay hidden.
+            (string as NSString).draw(at: origin, withAttributes: [
+                .font: font, .strokeColor: navy, .strokeWidth: 8
+            ])
+            context.setShadow(offset: .zero, blur: 0, color: nil)
+            value.draw(at: origin)
+            context.restoreGState()
+        }
+
+        let bottom = canvas.height - 1920
+        switch layer {
+        case .timer:
+            guard options.timer else { return }
+            let length = StatsTime.timer(elapsed)
+            text(length, in: CGRect(x: canvas.width - 434, y: 90, width: 340, height: 80), size: 55)
+            return
+        case .clock:
+            guard options.clock else { return }
+            let stamp = StatsTime.stamp(take.date.addingTimeInterval(elapsed))
+            text(stamp, in: CGRect(x: 92, y: bottom + 1762, width: 430, height: 78), size: 35)
+            return
+        case .fixed: break
+        }
+
+        if options.shows(.corners) {
+            let corners = UIBezierPath()
+            for x: CGFloat in [50, canvas.width - 50] {
+                for y: CGFloat in [60, canvas.height - 60] {
+                    corners.move(to: CGPoint(x: x, y: y + (y == 60 ? 74 : -74)))
+                    corners.addLine(to: CGPoint(x: x, y: y))
+                    corners.addLine(to: CGPoint(x: x + (x == 50 ? 74 : -74), y: y))
+                }
+            }
+            corners.lineWidth = 8
+            corners.lineCapStyle = .round
+            cream.setStroke()
+            corners.stroke()
+        }
+        if options.shows(.rec) {
+            UIColor.systemRed.setFill()
+            context.fillEllipse(in: CGRect(x: 96, y: 112, width: 38, height: 38))
+            text("REC", in: CGRect(x: 148, y: 90, width: 116, height: 80), size: 58)
+            if take.dual {
+                text("②", in: CGRect(x: 278, y: 90, width: 66, height: 80), size: 54)
+            }
+        }
+
+        var metrics: [(String, String)] = []
+        if options.zoom { metrics.append(("START ZOOM", String(format: "%.2g×", take.zoom))) }
+        if options.shows(.speed) { metrics.append(("SPEED", String(format: "%g×", cut.speed))) }
+        if options.shows(.filter) { metrics.append(("FILTER", options.look.rawValue)) }
+        if options.shows(.orientation) { metrics.append(("ORIENTATION", take.turn == 0 ? "Portrait" : "Landscape")) }
+        let card = Self.statsCard
+        let width = (canvas.width - 2 * card.minX) / CGFloat(max(1, metrics.count))
+        for (index, metric) in metrics.enumerated() {
+            let x = card.minX + CGFloat(index) * width + 10
+            let y = bottom + card.minY
+            text(metric.0, in: CGRect(x: x, y: y + 21, width: width - 20, height: 50), size: 31)
+            text(metric.1, in: CGRect(x: x, y: y + 69, width: width - 20, height: 72), size: 50, headline: true)
+        }
+        text("filmed on splashy cam", in: CGRect(x: canvas.width - 518, y: bottom + 1762, width: 426, height: 78),
+             size: 38, headline: true)
+    }
+
+    // Map edited playback back to the recording clock, including trims and slow motion.
+    func recordedSeconds(at time: Double) -> Double {
+        if original { return cut.start + time }
+        let slowStart = cut.from - cut.start
+        let slowed = min(max(0, time - slowStart), max(0, cut.to - cut.from) / cut.speed)
+        return cut.start + time + slowed * (cut.speed - 1)
+    }
+
+    // Render just the small label. The same patches are used in review and Photos.
+    private func badge(_ text: String, at origin: CGPoint, maxWidth: CGFloat) -> CIImage {
+        let font = UIFont(name: "Fredoka-Bold", size: 35) ?? .boldSystemFont(ofSize: 35)
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let label = NSAttributedString(string: text, attributes: [
+            .font: font, .foregroundColor: UIColor(Color.cream), .paragraphStyle: style
+        ])
+        let box = CGSize(width: min(maxWidth, ceil(label.size().width) + 36), height: 56)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: box, format: format).image { _ in
+            UIColor(Color.navy).withAlphaComponent(0.82).setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: box), cornerRadius: 17).fill()
+            label.draw(in: CGRect(x: 18, y: floor((box.height - font.lineHeight) / 2),
+                                  width: box.width - 36, height: ceil(font.lineHeight) + 2))
+        }
+        return CIImage(cgImage: image.cgImage!).transformed(by:
+            CGAffineTransform(translationX: origin.x, y: size.height - origin.y - box.height))
+    }
+
+    func timestamp(elapsed: Double, endingFrame: Bool = false) -> CIImage {
+        let stamp = StatsTime.stamp(take.date.addingTimeInterval(elapsed))
+        // Align with the adjacent credit, allowing long localized dates to shrink.
+        let stats = layout.usesStats && !original && !endingFrame
+        let box = CGSize(width: 446, height: 78)
+        let label = NSAttributedString(string: stamp, attributes: [
+            .font: UIFont.monospacedSystemFont(ofSize: stats ? 35 : 28, weight: .bold),
+            .foregroundColor: UIColor(Color.cream)
+        ])
+        let bounds = label.size()
+        let scale = min(1, (box.width - 16) / max(1, bounds.width))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: box, format: format).image { canvas in
+            let context = canvas.cgContext
+            context.setShadow(offset: CGSize(width: 0, height: 2), blur: 5, color: UIColor.black.cgColor)
+            context.translateBy(x: 8, y: box.height / 2)
+            context.scaleBy(x: scale, y: scale)
+            label.draw(at: CGPoint(x: 0, y: -bounds.height / 2))
+        }
+        return CIImage(cgImage: image.cgImage!).transformed(by:
+            CGAffineTransform(translationX: stats ? 84 : 82, y: stats ? 80 : 79))
+    }
+
+    var bubbleRect: CGRect {
+        // Leave the timer above the face and the metrics below it.
+        if take.scope != nil {
+            let picture = rearPanel
+            return CGRect(x: bubbleLeft ? picture.minX + 76 : picture.maxX - 292,
+                          y: picture.maxY - 488, width: 216, height: 216)
+        }
+        return CGRect(x: size.width - 360, y: size.height - 528, width: 270, height: 270)
+    }
+
+    func targetBadge() -> CIImage? {
+        guard let name = take.targetName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        let origin = layout.usesStats && !original ? CGPoint(x: 90, y: 184) : CGPoint(x: 32, y: 32)
+        return badge("TARGET: " + name, at: origin, maxWidth: 700)
+    }
+
+    func timerPatch(elapsed: Double) -> CIImage {
+        let rect = CGRect(x: size.width - 450, y: 76, width: 372, height: 108)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: rect.size, format: format).image { canvas in
+            canvas.cgContext.translateBy(x: -rect.minX, y: -rect.minY)
+            drawStats(.timer, elapsed: elapsed, canvas: size)
+        }
+        return CIImage(cgImage: image.cgImage!).transformed(by:
+            CGAffineTransform(translationX: rect.minX, y: size.height - rect.maxY))
+    }
 
     func graphics() -> CIImage? {
         if original { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let picture = UIGraphicsImageRenderer(size: size, format: format).image { canvas in
-            let ctx = canvas.cgContext
-            let green = UIColor(red: 0.19, green: 0.9, blue: 0.65, alpha: 1)
-            func label(_ value: String, _ x: CGFloat, _ y: CGFloat, _ pt: CGFloat, _ color: UIColor = .white) {
-                (value as NSString).draw(at: CGPoint(x:x,y:y), withAttributes: [
-                    .font: UIFont.monospacedSystemFont(ofSize: pt, weight: .bold), .foregroundColor: color])
-            }
-            let stamp = take.date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year(.twoDigits).hour().minute())
-            if layout.split {
-                UIColor.black.setFill()
-                ctx.fill(CGRect(x: 0,y: 0,width: 1080,height: 82))
-                ctx.fill(CGRect(x: 0,y: 1842,width: 1080,height: 78))
-                UIColor.systemRed.setFill()
-                ctx.fillEllipse(in: CGRect(x: 32, y: 31, width: 18, height: 18))
-                label("REC", 64, 20, 32)
-                label(stamp, 610, 21, 30)
-                label(layout.rawValue.uppercased(), 32, 1864, 28, green)
-            }
-            if layout == .stats {
-                let metrics = [("DURATION",String(format:"%.1f s",cut.duration)),("START ZOOM",String(format:"%.1f×",take.zoom)),
-                               ("ORIENTATION", take.turn == 0 ? "Portrait" : "Landscape"),
-                               ("FILTER",options.look.rawValue),("SPEED",String(format:"%g×",cut.speed))]
-                for (i, pair) in metrics.enumerated() {
-                    let x = CGFloat(44 + (i%2)*516), y = CGFloat(1170 + i/2*214)
-                    label(pair.0,x,y,29,.lightGray)
-                    label(pair.1,x,y+43,64,i == 0 ? green : .white)
+            if layout.usesStats {
+                drawStats(.fixed, canvas: size)
+                if layout == .bubble && take.dual {
+                    let ring = UIBezierPath(ovalIn: CGRect(x: bubbleRect.minX, y: size.height - bubbleRect.maxY,
+                                                           width: bubbleRect.width, height: bubbleRect.height))
+                    UIColor(Color.navy).setStroke()
+                    ring.lineWidth = 12
+                    ring.stroke()
+                    UIColor(Color.cream).setStroke()
+                    ring.lineWidth = 6
+                    ring.stroke()
                 }
+            } else {
+                let box = CGRect(x: size.width - 486, y: size.height - 146, width: 396, height: 56)
+                UIColor(Color.navy).withAlphaComponent(0.82).setFill()
+                UIBezierPath(roundedRect: box, cornerRadius: 17).fill()
+                ("filmed on splashy cam" as NSString).draw(at: CGPoint(x: box.minX + 16, y: box.minY + 10),
+                    withAttributes: [.font: UIFont.monospacedSystemFont(ofSize: 28, weight: .bold),
+                                     .foregroundColor: UIColor(Color.cream)])
             }
-            let x: CGFloat = 660
-            UIColor.black.withAlphaComponent(0.48).setFill()
-            UIBezierPath(roundedRect: CGRect(x:x,y:1856,width:396,height:52),cornerRadius:16).fill()
-            label("filmed on splashy cam", x+16,1864,28)
-            if options.decoration {
+            if take.scope != nil && options.decoration {
                 let d = options.ink.size * 10.8
-                let center = layout.split ? size.height - upper.midY : 960
-                UIImage(cgImage: options.ink.artwork()).draw(in: CGRect(x:540-d/2,y:center-d/2,width:d,height:d))
+                let point = aim
+                let panel = rearPanel
+                canvas.cgContext.clip(to: CGRect(x: panel.minX, y: size.height - panel.maxY,
+                                                 width: panel.width, height: panel.height))
+                UIImage(cgImage: options.ink.artwork()).draw(in: CGRect(
+                    x: point.x - d/2, y: size.height - point.y - d/2, width: d, height: d))
             }
         }
         return CIImage(cgImage: picture.cgImage!)
@@ -108,9 +335,15 @@ struct Plan {
         let total = try await edit.load(.duration)
         let composition = AVMutableVideoComposition()
         composition.renderSize = size
-        composition.frameDuration = CMTime(value: 1, timescale: 30)
+        let rate = try await video.load(.nominalFrameRate)
+        composition.frameDuration = CMTime(value: 1, timescale: rate > 45 && (original || cut.speed == 1) ? 60 : 30)
         composition.customVideoCompositorClass = ClipRenderer.self
-        composition.instructions = [FrameRecipe(self, duration: total)]
+        var instructions = [FrameRecipe(self, duration: total)]
+        if let ending, !original {
+            try ending.append(to: edit, at: total)
+            instructions.append(FrameRecipe(self, duration: Ending.splash + ending.range.duration, start: total))
+        }
+        composition.instructions = instructions
         return (edit, composition)
     }
 
@@ -164,22 +397,69 @@ struct Plan {
 final class FrameRecipe: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
     let plan: Plan
     let overlay: CIImage?
+    let rearOverlay: CIImage?
+    let target: CIImage?
     let timeRange: CMTimeRange
     let enablePostProcessing = false
-    let containsTweening = false
+    let containsTweening: Bool
+    let trackID: CMPersistentTrackID
     let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
     let requiredSourceTrackIDs: [NSValue]?
-    init(_ plan: Plan, duration: CMTime) {
+    init(_ plan: Plan, duration: CMTime, start: CMTime = .zero) {
+        trackID = start == .zero ? 1 : 3
+        containsTweening = trackID == 3
         self.plan = plan
-        overlay = plan.graphics()
-        timeRange = CMTimeRange(start: .zero, duration: duration)
-        requiredSourceTrackIDs = [NSNumber(value:1)]
+        if trackID == 3 {
+            var clean = plan
+            clean.layout = .clean
+            clean.options.decoration = false
+            overlay = clean.graphics()
+        } else {
+            overlay = plan.graphics()
+        }
+        if trackID == 1 && plan.take.frontEnd != nil && (plan.layout.split || plan.layout == .bubble) {
+            var rear = plan
+            if !plan.layout.split { rear.layout = .stats }
+            rear.take.dual = false
+            rearOverlay = rear.graphics()
+        } else { rearOverlay = nil }
+        target = plan.targetBadge()
+        timeRange = CMTimeRange(start: start, duration: duration)
+        requiredSourceTrackIDs = [NSNumber(value:trackID)]
     }
 }
 
 final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
     private let context = CIContext(options: [.cacheIntermediates:false])
     private let queue = DispatchQueue(label: "cam.render", qos: .userInitiated)
+    // Accessed only on the serial render queue. Repaint just the changing digits.
+    private weak var lastRecipe: FrameRecipe?
+    private var timer: (tick: Int, image: CIImage)?
+    private var clock: (minute: Int, image: CIImage)?
+
+    private func timedHUD(_ recipe: FrameRecipe, at time: Double, over image: CIImage) -> CIImage {
+        let plan = recipe.plan
+
+        if lastRecipe !== recipe {
+            lastRecipe = recipe
+            timer = nil
+            clock = nil
+        }
+        let elapsed = plan.recordedSeconds(at: time)
+        var result = image
+        if recipe.trackID == 1 && plan.layout.usesStats && !plan.original && plan.options.timer {
+            let tick = Int(elapsed * 10)
+            if timer?.tick != tick { timer = (tick, plan.timerPatch(elapsed: elapsed)) }
+            if let timer { result = timer.image.composited(over: result) }
+        }
+        if plan.options.showTimestamp {
+            let minute = Int((plan.take.date.timeIntervalSince1970 + elapsed) / 60)
+            if clock?.minute != minute { clock = (minute, plan.timestamp(elapsed: elapsed, endingFrame: recipe.trackID == 3)) }
+            if let clock { result = clock.image.composited(over: result) }
+        }
+        return result
+    }
+
     var sourcePixelBufferAttributes: [String:any Sendable]? { [kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA] }
     var requiredPixelBufferAttributesForRenderContext: [String:any Sendable] { sourcePixelBufferAttributes! }
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
@@ -187,11 +467,14 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
         queue.async { [self] in
             autoreleasepool {
                 guard let recipe = request.videoCompositionInstruction as? FrameRecipe,
-                      let buffer = request.sourceFrame(byTrackID: 1),
+                      let buffer = request.sourceFrame(byTrackID: recipe.trackID),
                       let out = request.renderContext.newPixelBuffer() else {
                     request.finish(with: Failure("Missing video frame.")); return
                 }
                 let plan = recipe.plan
+                let rearOnly = recipe.rearOverlay != nil &&
+                    plan.recordedSeconds(at: request.compositionTime.seconds) >= (plan.take.frontEnd ?? .infinity)
+                // Keep take.dual true for unpacking the original frame.
                 let bounds = CGRect(origin: .zero, size: plan.size)
                 func camera(_ pixel: CVPixelBuffer, front: Bool = false) -> CIImage {
                     let frame = CIImage(cvPixelBuffer: pixel)
@@ -200,39 +483,86 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
                     let half = frame.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX,y: 0))
                     // The front connection already mirrors its portrait buffer.
                     // Both packed halves now share the same screen axes.
-                    let corrected = half.oriented(plan.take.videoOrientation)
+                    let source: CIImage
+                    if !front, plan.scoped, let scope = plan.take.scope {
+                        let crop = scope.crop(size: half.extent.size, turn: plan.take.turn,
+                                              seconds: plan.recordedSeconds(at: request.compositionTime.seconds))
+                        source = half.cropped(to: crop.window(from: half.extent, portraitExport: plan.take.turn == 0))
+                    } else {
+                        source = half
+                    }
+                    let corrected = source.oriented(plan.take.videoOrientation)
                     return plan.original ? corrected : plan.options.look.apply(corrected)
                 }
-                func fill(_ frame: CIImage, _ rect: CGRect) -> CIImage {
+                func fill(_ frame: CIImage, _ rect: CGRect, pan: CGPoint = .zero) -> CIImage {
                     let scale = max(rect.width/frame.extent.width,rect.height/frame.extent.height)
-                    let image = frame.transformed(by: CGAffineTransform(scaleX: scale,y: scale))
-                    return image.transformed(by: CGAffineTransform(translationX: rect.midX-image.extent.midX,
-                                                                    y: rect.midY-image.extent.midY)).cropped(to: rect)
+                    let image = frame.transformed(by: CGAffineTransform(scaleX: scale,y: scale), highQualityDownsample: scale < 1)
+                    return image.transformed(by: CGAffineTransform(translationX: rect.midX + pan.x - image.extent.midX,
+                                                                    y: rect.midY + pan.y - image.extent.midY)).cropped(to: rect)
+                }
+                // Preserve the full field of view when the requested aspect differs.
+                // Only the soft background fills the unused canvas.
+                func fit(_ frame: CIImage, _ rect: CGRect) -> CIImage {
+                    let k = min(rect.width / frame.extent.width, rect.height / frame.extent.height)
+                    let scaled = frame.transformed(by: CGAffineTransform(scaleX: k, y: k), highQualityDownsample: k < 1)
+                    let centered = scaled.transformed(by: CGAffineTransform(
+                        translationX: rect.midX - scaled.extent.midX, y: rect.midY - scaled.extent.midY))
+                    if abs(centered.extent.width - rect.width) < 0.01 &&
+                       abs(centered.extent.height - rect.height) < 0.01 { return centered.cropped(to: rect) }
+                    let soft = fill(frame, rect).clampedToExtent()
+                        .applyingGaussianBlur(sigma: 32).cropped(to: rect)
+                        .applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.18])
+                    return centered.composited(over: soft).cropped(to: rect)
+                }
+                if recipe.trackID == 3 {
+                    let elapsed = request.compositionTime - recipe.timeRange.start
+                    var result: CIImage
+                    if elapsed < Ending.splash {
+                        result = Ending.burst(size: plan.size, progress: max(0, elapsed.seconds / Ending.splash.seconds))
+                    } else {
+                        let face = CIImage(cvPixelBuffer: buffer).oriented(plan.take.videoOrientation)
+                        if plan.layout.split {
+                            let soft = fill(face, bounds).clampedToExtent().applyingGaussianBlur(sigma: 32)
+                                .cropped(to: bounds).applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.22])
+                            result = fill(face, plan.upper).composited(over: soft)
+                        } else {
+                            result = fill(face, bounds)
+                        }
+                    }
+                    if let overlay = recipe.overlay { result = overlay.composited(over: result) }
+                    result = timedHUD(recipe, at: request.compositionTime.seconds, over: result)
+                    context.render(result, to: out)
+                    request.finish(withComposedVideoFrame: out)
+                    return
                 }
                 let back = camera(buffer)
-                var result = CIImage(color: .black).cropped(to: bounds)
-                let layout = plan.layout
-                if plan.original {
-                    result = fill(back,bounds)
-                } else if layout.split {
-                    result = fill(back,plan.upper).composited(over: result)
-                    if layout == .reaction && plan.take.dual {
-                        result = fill(camera(buffer,front:true),plan.lower).composited(over: result)
+                let panel = plan.rearPanel
+                var result = plan.fillsRear ? fill(back, panel, pan: plan.rearPan) : fit(back, panel)
+                if !plan.original && plan.layout.split {
+                    let base = CIImage(color: CIColor(red: 0.04, green: 0.11, blue: 0.18)).cropped(to: bounds)
+                    result = result.composited(over: base)
+                    let front: CIImage
+                    if rearOnly || !plan.take.dual {
+                        // Keep the rear shot locked when front capture ends.
+                        front = fill(back, plan.lower).clampedToExtent().applyingGaussianBlur(sigma: 32)
+                            .cropped(to: plan.lower).applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.18])
+                    } else {
+                        let face = camera(buffer, front: true)
+                        front = plan.take.turn == 0 ? fit(face, plan.lower) : fill(face, plan.lower)
                     }
-                } else {
-                    let rect = layout == .clean && plan.take.turn != 0 ? CGRect(x:0,y:455,width:1080,height:1010) : bounds
-                    result = fill(back,rect).composited(over: result)
-                    if layout == .bubble && plan.take.dual {
-                        let circle = CGRect(x: bounds.maxX - 306, y: bounds.maxY - 306, width: 270, height: 270)
-                        let mask = CIFilter(name:"CIRadialGradient",parameters:[
-                            "inputCenter": CIVector(x:circle.midX,y:circle.midY), "inputRadius0":134, "inputRadius1":135,
-                            "inputColor0":CIColor.white,"inputColor1":CIColor.black])!.outputImage!.cropped(to:circle)
-                        let bubble = fill(camera(buffer,front:true),circle).applyingFilter("CIBlendWithMask", parameters:[
-                            kCIInputMaskImageKey:mask,kCIInputBackgroundImageKey:result.cropped(to:circle)])
-                        result = bubble.composited(over:result)
-                    }
+                    result = front.composited(over: result)
+                } else if !plan.original && plan.layout == .bubble && plan.take.dual && !rearOnly {
+                    let circle = plan.bubbleRect
+                    let mask = CIFilter(name:"CIRadialGradient",parameters:[
+                        "inputCenter": CIVector(x:circle.midX,y:circle.midY), "inputRadius0":circle.width/2 - 1, "inputRadius1":circle.width/2,
+                        "inputColor0":CIColor.white,"inputColor1":CIColor.black])!.outputImage!.cropped(to:circle)
+                    let bubble = fill(camera(buffer,front:true),circle).applyingFilter("CIBlendWithMask", parameters:[
+                        kCIInputMaskImageKey:mask,kCIInputBackgroundImageKey:result.cropped(to:circle)])
+                    result = bubble.composited(over:result)
                 }
-                if let overlay = recipe.overlay { result = overlay.composited(over: result) }
+                if let overlay = rearOnly ? recipe.rearOverlay : recipe.overlay { result = overlay.composited(over: result) }
+                if let target = recipe.target { result = target.composited(over: result) }
+                result = timedHUD(recipe, at: request.compositionTime.seconds, over: result)
                 context.render(result, to: out)
                 request.finish(withComposedVideoFrame: out)
             }

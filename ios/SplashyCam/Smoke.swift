@@ -30,16 +30,311 @@ enum Smoke {
         return PreviewFeed(image: frame.cgImage)
     }
 
+    // Compare fine bars from the same chart, with zoom applied before
+    // versus after reducing the sensor frame to 1080p.
+    static func checkDetail(_ context: CIContext) throws -> String {
+        let sensor = CGRect(x: 0, y: 0, width: 2160, height: 3840)
+        let hd = CGRect(x: 0, y: 0, width: 1080, height: 1920)
+        var pixels = Data()
+        for x in 0..<2160 {
+            let value: UInt8 = x % 4 < 2 ? 255 : 0
+            pixels.append(contentsOf: [value, value, value, 255])
+        }
+        let chart = CIImage(bitmapData: pixels, bytesPerRow: pixels.count,
+                            size: CGSize(width: 2160, height: 1), format: .RGBA8,
+                            colorSpace: CGColorSpaceCreateDeviceRGB()).clampedToExtent().cropped(to: sensor)
+        let one = CameraFrame.render(chart)
+        let two = CameraFrame.render(chart, crop: SightCrop(size: sensor.size, field: 70, zoom: 2, sight: nil))
+        // Materialize the HD input so Core Image cannot fuse its reduction
+        // with the next zoom and read the original 4K pixels.
+        guard let bitmap = context.createCGImage(one, from: hd, format: .RGBA8,
+                                                 colorSpace: CGColorSpaceCreateDeviceRGB(), deferred: false)
+        else { throw Failure("Missing HD test frame") }
+        let old = CameraFrame.render(CIImage(cgImage: bitmap), crop: SightCrop(size: hd.size, field: 70, zoom: 2, sight: nil))
+        guard one.extent == hd, two.extent == hd else { throw Failure("Incorrect HD bounds") }
+        func contrast(_ image: CIImage) -> Int {
+            var line = [UInt8](repeating: 0, count: 256)
+            context.render(image, toBitmap: &line, rowBytes: 256,
+                           bounds: CGRect(x: 508, y: 960, width: 64, height: 1),
+                           format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            let red = stride(from: 0, to: 256, by: 4).map { Int(line[$0]) }
+            return red.max()! - red.min()!
+        }
+        // At 1× the new preview preserves the HD image. Compare against
+        // rendering it through the previous 720p display path.
+        let direct = CIImage(cgImage: bitmap)
+        let small = direct.transformed(by: CGAffineTransform(scaleX: 2.0/3, y: 2.0/3))
+        guard let proxy = context.createCGImage(small, from: CGRect(x: 0, y: 0, width: 720, height: 1280),
+                                                format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB(), deferred: false)
+        else { throw Failure("Missing 720p test frame") }
+        let previous = CIImage(cgImage: proxy).transformed(by: CGAffineTransform(scaleX: 1.5, y: 1.5))
+        let low = contrast(previous), full = contrast(direct)
+        guard full > low else { throw Failure("Lost 1x detail") }
+        let before = contrast(old), after = contrast(two)
+        guard after > before, after > 180 else { throw Failure("Detail check failed \(before) to \(after)") }
+        return "1x preview contrast \(low) to \(full), 2x chart contrast \(before) to \(after)"
+    }
+
+    private static func checkRecent(_ source: URL) async throws {
+        let files = FileManager.default
+        let store = RecentClips(root: URL.applicationSupportDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? files.removeItem(at: store.root) }
+        try store.saveTarget("Blue Team")
+        guard store.loadTarget() == "Blue Team" else { throw Failure("Target persistence") }
+        let take = Take(dual: true, turn: -1, zoom: 2.5, targetName: store.loadTarget())
+        try store.saveTarget("")
+        guard store.loadTarget().isEmpty else { throw Failure("Clear target") }
+        let pending = try store.begin(take)
+        try files.copyItem(at: source, to: pending)
+        Clips.clear()
+        guard try store.root.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true,
+              try store.list().isEmpty, files.fileExists(atPath: pending.path),
+              files.fileExists(atPath: source.path) else { throw Failure("Original isolation") }
+        try await store.recover()
+        guard let item = try store.list().first, item.take.turn == -1, item.take.zoom == 2.5,
+              item.take.dual, item.take.targetName == "Blue Team", files.contentsEqual(atPath: source.path, andPath: item.url.path),
+              try store.list(now: item.expires.addingTimeInterval(-1)).count == 1,
+              try store.list(now: item.expires).isEmpty, !files.fileExists(atPath: item.url.path)
+        else { throw Failure("Recovery, retention or metadata") }
+        let next = try store.begin(take)
+        try files.copyItem(at: source, to: next)
+        _ = try store.commit(next)
+        guard let saved = try store.list().first else { throw Failure("Missing original") }
+        try store.delete(saved)
+        try await store.recover()
+        guard try store.list().isEmpty, !files.fileExists(atPath: saved.url.path) else { throw Failure("Permanent deletion") }
+    }
+
+    // A displaced target must survive both rotations, the portrait fill,
+    // changes of zoom and an uncropped export from the same recording.
+    @MainActor static func checkScope(_ model: CameraModel) async throws {
+        let context = CIContext()
+        let angle = Sight(x: atan2(30, 640), y: atan2(100, 640))
+        let scope = ScopeRecording(sight: angle, field: 90, zoom: 1)
+        let dual = CommandLine.arguments.contains("-checkPair")
+        let movie = try Movie(width: 720, take: Take(dual: dual, scope: scope))
+        let face = CIImage(color: .red).cropped(to: movie.bounds)
+        let target = CGRect(x: 370, y: 520, width: 40, height: 40)
+        let frame = CIImage(color: .green).cropped(to: target)
+            .composited(over: CIImage(color: .blue).cropped(to: movie.bounds))
+        for i in 0...18 {
+            while !movie.video.isReadyForMoreMediaData {
+                if movie.writer.status == .failed { throw Failure("Scope writer failed") }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            movie.append(frame, face: dual && i < 10 ? face : nil, time: CMTime(value: Int64(i), timescale: 30),
+                         context: context, zoom: i < 9 ? 1 : 2)
+        }
+        let url: URL = try await withCheckedThrowingContinuation { c in movie.finish { c.resume(with: $0) } }
+        guard var take = try RecentClips.shared.list().first(where: { $0.url == url })?.take,
+              take.scope?.changes.last?.factor == 2 else { throw Failure("Missing zoom history") }
+        if dual {
+            guard take.dual, let end = take.frontEnd, abs(end - 10.0/30) < 0.001 else {
+                throw Failure("Missing front cutoff")
+            }
+            var settings = Options()
+            guard settings.filmMeToo != true else { throw Failure("Scope front default") }
+            settings.filmMeToo = true
+            let restored = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(settings))
+            guard restored.filmMeToo == true, restored.face == .off else { throw Failure("Scope front preference") }
+        }
+        var options = Options()
+        options.showTimestamp = false
+        options.decoration = false
+        func check(_ image: CIImage, _ point: CGPoint) throws {
+            var bytes = [UInt8](repeating: 0, count: 4)
+            context.render(image, toBitmap: &bytes, rowBytes: 4, bounds: CGRect(origin: point, size: CGSize(width: 1, height: 1)),
+                           format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            if bytes[1] < 180 || bytes[2] > 90 { throw Failure("Miss at \(point) · \(bytes)") }
+        }
+        for turn in [0, 1, -1] {
+            take.turn = turn
+            for t in [0.0, 0.4] {
+                let window = scopeWindow(take, size: movie.bounds.size, seconds: t)
+                let preview = CameraFrame.scopePreview(frame, window: window).oriented(take.videoOrientation)
+                try check(preview, CGPoint(x: preview.extent.midX, y: preview.extent.midY))
+            }
+            if dual {
+                for layout in [Layout.bubble, .reaction, .stats] {
+                    let plan = Plan(take: take, options: options, layout: layout, cut: Cut(end: 0.5),
+                                    wideOverride: turn == -1, bubbleLeft: turn == 1)
+                    let output = try await plan.export(url)
+                    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: output))
+                    generator.requestedTimeToleranceBefore = .zero
+                    generator.requestedTimeToleranceAfter = .zero
+                    for t in [0.1, 0.4] {
+                        let (cg, _) = try await generator.image(at: CMTime(seconds: t, preferredTimescale: 30))
+                        let image = CIImage(cgImage: cg)
+                        let picture = plan.rearPanel
+                        try check(image, CGPoint(x: picture.midX, y: picture.midY))
+                        let rect = layout.split ? plan.lower : plan.bubbleRect
+                        var pixel = [UInt8](repeating: 0, count: 4)
+                        context.render(image, toBitmap: &pixel, rowBytes: 4,
+                                       bounds: CGRect(x: rect.midX, y: rect.midY, width: 1, height: 1),
+                                       format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                        guard (pixel[0] > 180) == (layout != .stats && t < 0.3) else {
+                            throw Failure("Front layout or cutoff failed at \(t) \(layout) \(turn) \(pixel)")
+                        }
+                    }
+                }
+            }
+            if dual {
+                let late = Plan(take: take, options: options, layout: .stats, cut: Cut(start: 0.4, end: 0.5))
+                guard !late.hasFace else { throw Failure("Face available after front cutoff") }
+            }
+            // Verify the reticle against the recorded target after rotating and
+            // resizing the uncropped rear feed. Test both fit and fill.
+            for fill in [false, true] {
+                var marked = options
+                marked.decoration = true
+                marked.ink.dot = true
+                marked.ink.rgb = 0xFF00FF
+                let plan = Plan(take: take, options: marked, layout: .clean, cut: Cut(end: 0.3),
+                                wideOverride: turn == 0, full: true, fillOverride: fill)
+                let out = try await plan.export(url)
+                let (cg, _) = try await AVAssetImageGenerator(asset: AVURLAsset(url: out)).image(at: .zero)
+                let image = CIImage(cgImage: cg)
+                let k: CGFloat = fill ? 1920 / 720.0 : 1080 / 1280.0
+                let x = plan.size.width / 2 + (turn == 0 ? 30 : CGFloat(turn) * 100) * k
+                let y = plan.size.height / 2 + (turn == 0 ? -100 : CGFloat(turn) * 30) * k
+                var pixel = [UInt8](repeating: 0, count: 4)
+                context.render(image, toBitmap: &pixel, rowBytes: 4,
+                               bounds: CGRect(x: x, y: y, width: 1, height: 1),
+                               format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                guard pixel[0] > 160, pixel[2] > 160 else { throw Failure("Full crosshair \(turn) \(fill) \(pixel)") }
+                try check(image, CGPoint(x: x + 8, y: y + 8))
+            }
+            for full in [false, true] {
+                let plan = Plan(take: take, options: options, layout: .clean, cut: Cut(end: 0.5),
+                                wideOverride: full ? turn != 0 : false, full: full)
+                let output = try await plan.export(url)
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: output))
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .zero
+                for t in [0.0, 0.4] {
+                    let (cg, _) = try await generator.image(at: CMTime(seconds: t, preferredTimescale: 30))
+                    let point = full ? (turn == 0 ? CGPoint(x: 585, y: 810) :
+                        CGPoint(x: 960 + 150 * turn, y: 540 + 45 * turn)) :
+                        CGPoint(x: 540, y: 960)
+                    try check(CIImage(cgImage: cg), point)
+                }
+            }
+        }
+        model.info = take
+        model.clip = url
+        model.state = .edit
+    }
+
+    private static func scopeWindow(_ take: Take, size: CGSize, seconds: Double) -> CGRect {
+        take.scope!.crop(size: size, turn: take.turn, seconds: seconds).window(from: CGRect(origin: .zero, size: size))
+    }
+
+    @MainActor static func checkEnding(source: URL, face: CIImage, context: CIContext, model: CameraModel) async throws {
+        // A short, separate portrait stream models tapping stop early.
+        let movie = try Movie(width: 720, take: Take(), temporary: true)
+        for i in 0...16 {
+            while !movie.video.isReadyForMoreMediaData {
+                if movie.writer.status == .failed { throw Failure("Reaction writer failed") }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            movie.append(face, face: nil, time: CMTime(value: Int64(i), timescale: 30), context: context)
+        }
+        let video: URL = try await withCheckedThrowingContinuation { c in movie.finish { c.resume(with: $0) } }
+        let mix = AVMutableComposition()
+        let range = Cut().range(0, 0.5)
+        let pictureAsset = AVURLAsset(url: video)
+        let audioAsset = AVURLAsset(url: source)
+        defer { withExtendedLifetime((pictureAsset, audioAsset)) {} }
+        let picture = try await pictureAsset.loadTracks(withMediaType: .video)[0]
+        try mix.addMutableTrack(withMediaType: .video, preferredTrackID: 1)!.insertTimeRange(range, of: picture, at: .zero)
+        let sound = try await audioAsset.loadTracks(withMediaType: .audio)[0]
+        try mix.addMutableTrack(withMediaType: .audio, preferredTrackID: 2)!.insertTimeRange(range, of: sound, at: .zero)
+        let encoder = AVAssetExportSession(asset: mix, presetName: AVAssetExportPresetPassthrough)!
+        let url = Ending.url(for: source)
+        if #available(iOS 18, *) { try await encoder.export(to: url, as: .mov) }
+        else {
+            encoder.outputURL = url
+            encoder.outputFileType = .mov
+            await encoder.export()
+        }
+        let ending = try await Ending.load(url)
+        for mounted in [false, true] {
+            for turn in [0, -1, 1] {
+                var take = Take(dual: true, turn: turn)
+                if mounted { take.scope = ScopeRecording(sight: Sight(x: 0, y: 0), field: 70, zoom: 1) }
+                var plan = Plan(take: take, options: Options(), layout: .stats,
+                                cut: Cut(start: 0.25, end: 0.75, from: 0.3, to: 0.55, speed: 0.5), ending: ending)
+                let out = try await plan.export(source)
+                let asset = AVURLAsset(url: out)
+                let length = try await asset.load(.duration).seconds
+                guard abs(length - 1.5833) < 0.06,
+                      let audio = try await asset.loadTracks(withMediaType: .audio).first,
+                      try await audio.load(.timeRange).end.seconds > 1.49 else { throw Failure("Ending length or audio") }
+                let generator = AVAssetImageGenerator(asset: asset)
+                generator.requestedTimeToleranceAfter = .zero
+                generator.requestedTimeToleranceBefore = .zero
+                func pixel(_ image: CIImage, _ x: CGFloat, _ y: CGFloat) -> [UInt8] {
+                    var bytes = [UInt8](repeating: 0, count: 4)
+                    context.render(image, toBitmap: &bytes, rowBytes: 4, bounds: CGRect(x: x, y: y, width: 1, height: 1),
+                                   format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                    return bytes
+                }
+                let box = plan.rearPanel
+                let k = max(box.width / (turn == 0 ? 720 : 1280), box.height / (turn == 0 ? 1280 : 720))
+                let (image, _) = try await generator.image(at: CMTime(value: 40, timescale: 30))
+                let frame = CIImage(cgImage: image)
+                let marker = pixel(frame, box.midX + (turn == 0 ? 140*k : 0), box.midY + CGFloat(turn)*140*k)
+                let skin = pixel(frame, box.midX + 30, box.midY)
+                guard marker[1] > 190, marker[0] < 70, skin[0] > 190, skin[2] < 100 else {
+                    throw Failure("Ending rotation or crosshair \(turn) \(mounted) \(marker) \(skin)")
+                }
+                func hasLettering(x: CGFloat) -> Bool {
+                    let rect = CGRect(x: x, y: 90, width: 320, height: 56)
+                    var bytes = [UInt8](repeating: 0, count: 320 * 56 * 4)
+                    context.render(frame, toBitmap: &bytes, rowBytes: 1280, bounds: rect,
+                                   format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                    return stride(from: 0, to: bytes.count, by: 4).contains {
+                        bytes[$0] > 180 && bytes[$0 + 1] > 180 && bytes[$0 + 2] > 160
+                    }
+                }
+                guard hasLettering(x: 100), hasLettering(x: plan.size.width - 460) else {
+                    throw Failure("Missing date or branding on reaction")
+                }
+                var colors = Set<[UInt8]>()
+                for n in [24, 27, 30] {
+                    let (splash, _) = try await generator.image(at: CMTime(value: Int64(n), timescale: 30))
+                    let color = pixel(CIImage(cgImage: splash), plan.size.width/2 + 380, plan.size.height/2)
+                    guard color[2] > 40 else { throw Failure("Blank transition") }
+                    colors.insert(color)
+                }
+                guard colors.count > 1 else { throw Failure("Still transition") }
+                plan.ending = nil
+                let (main, _) = try await plan.make(source)
+                guard abs(main.duration.seconds - 0.75) < 0.01 else { throw Failure("Remove ending") }
+                model.info = take
+            }
+        }
+        model.clip = source
+        model.state = .edit
+    }
+
     @MainActor static func run(_ model: CameraModel) async {
         let report = FileManager.default.temporaryDirectory.appendingPathComponent("check.txt")
         do {
+            try "Running".write(to: report, atomically: true, encoding: .utf8)
+            if CommandLine.arguments.contains("-checkScope") {
+                try await checkScope(model)
+                try "PASS scope".write(to: report, atomically: true, encoding: .utf8)
+                return
+            }
             var lift = Lift()
             for _ in 0..<10 { precondition(!lift.update(y: -1, recording: false)) }
             for _ in 0..<4 { precondition(!lift.update(y: -0.3, recording: false)) }
             for i in 0..<4 { precondition(lift.update(y: -1, recording: false) == (i == 3)) }
             for i in 0..<4 { precondition(lift.update(y: -0.2, recording: true) == (i == 3)) }
-            let movie = try Movie(width: 720, dual: true)
+            let movie = try Movie(width: 720, take: Take(dual: true))
             let context = CIContext()
+            let detail = try checkDetail(context)
             let quick = CommandLine.arguments.contains("-quick")
             // A green patch right of center in each portrait buffer must move
             // above/below both pane centers for opposite landscape rotations.
@@ -50,17 +345,29 @@ enum Smoke {
                     .composited(over: image)
             }
             let face = marked(CIImage(color: CIColor(red: 1, green: 0.45, blue: 0.1)).cropped(to: movie.bounds))
-            for i in 0...60 {
+            let fps: Int32 = CommandLine.arguments.contains("-sixty") ? 60 : 30
+            let interrupt = CommandLine.arguments.contains("-interruptMovie")
+            for i in 0...Int(fps * (interrupt ? 8 : 2)) {
                 while !movie.video.isReadyForMoreMediaData {
                     if movie.writer.status == .failed { throw Failure("Writer failed.") }
                     try await Task.sleep(for: .milliseconds(5))
                 }
-                let bg = CIImage(color: CIColor(red: 0.03, green: CGFloat(i)/100, blue: 0.65)).cropped(to: movie.bounds)
-                movie.append(marked(bg), face: face, time: CMTime(value: Int64(i), timescale: 30), context: context)
+                let bg = CIImage(color: CIColor(red: 0.03, green: CGFloat(i) * 0.3 / CGFloat(fps), blue: 0.65)).cropped(to: movie.bounds)
+                let frame = interrupt ? CIFilter(name: "CIRandomGenerator")!.outputImage!.cropped(to: movie.bounds) : marked(bg)
+                movie.append(frame, face: face, time: CMTime(value: Int64(i), timescale: fps), context: context)
+                if interrupt && i == 0 { movie.audio.markAsFinished() }
+            }
+            if interrupt {
+                try "READY".write(to: report, atomically: true, encoding: .utf8)
+                // Let the simulator test terminate us before finishWriting.
+                try await Task.sleep(for: .seconds(60))
+                withExtendedLifetime(movie) {}
+                return
             }
             let source: URL = try await withCheckedThrowingContinuation { c in movie.finish { c.resume(with: $0) } }
+            try await checkRecent(source)
             // Add a generated tone to exercise audio retiming without using a microphone.
-            let audioURL = Clips.folder.appendingPathComponent("tone.caf")
+            let audioURL = try Clips.destination().deletingPathExtension().appendingPathExtension("caf")
             let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
             let samples = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 96000)!
             samples.frameLength = 96000
@@ -84,10 +391,13 @@ enum Smoke {
                 await encoder.export()
             }
             var options = Options()
-            guard options.face == .off, Face.allCases == [.off, .bubble, .split] else {
+            guard options.showMeAtEnd != true, options.scope, !options.raise, options.showTimestamp, options.face == .off, Face.allCases == [.off, .bubble, .split] else {
                 throw Failure("Front camera defaults")
             }
             var saved = Options()
+            saved.sightEnabled = false
+            saved.showMeAtEnd = true
+            saved.raise = true
             saved.clock = true
             saved.ink.style = .brackets
             let data = try JSONEncoder().encode(saved)
@@ -105,26 +415,56 @@ enum Smoke {
             legacy["corner"] = "Bottom left"
             let migrated = try JSONDecoder().decode(Options.self, from: JSONSerialization.data(withJSONObject: legacy))
             guard migrated == saved else { throw Failure("Settings migration") }
+            saved.showTimestamp = false
+            saved.hiddenHUD = [.rec, .filter]
             for look in Look.allCases {
                 saved.look = look
                 let restored = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(saved))
                 guard restored == saved else { throw Failure("Filter persistence") }
             }
-            model.info = Take(dual:true)
+            let args = CommandLine.arguments
+            if args.contains("-checkEnding") {
+                try await checkEnding(source: soundClip, face: face, context: context, model: model)
+                try "PASS endings".write(to: report, atomically: true, encoding: .utf8)
+                return
+            }
+            model.info = Take(dual:true, turn: args.contains("-sideways") ? 1 : args.contains("-reverse") ? -1 : 0)
+            await model.preparePlaybackAudio()
             model.clip = source
             model.state = .edit
-            if quick { return }
-            var passed = [String]()
-            let cases: [(Layout, Int)] = [(.stats, 0), (.clean, 0), (.bubble, 0), (.reaction, 0),
+            if quick { try "PASS Recent clips".write(to: report, atomically: true, encoding: .utf8); return }
+            var passed = [detail]
+            let cases: [(Layout, Int)] = [(.stats, 0), (.stats, 1), (.stats, -1), (.clean, 0), (.clean, 1), (.clean, -1), (.bubble, 0), (.reaction, 0),
                 (.original, 1), (.original, -1), (.reaction, 1), (.reaction, -1), (.bubble, 1), (.bubble, -1)]
-            for (mode, turn) in cases {
+            for (index, entry) in (cases + [(.clean, 0), (.clean, 1), (.clean, -1)]).enumerated() {
+                let (mode, turn) = entry
+                let alternate = index >= cases.count
+                options = Options()
                 options.decoration = mode != .clean
-                let take = Take(dual: true, turn: turn)
+                if mode == .stats {
+                    options.clock = turn == 1
+                    if turn == -1 {
+                        options.hiddenHUD = [.rec, .corners, .speed, .filter, .orientation]
+                        options.zoom = false
+                        options.timer = false
+                        options.decoration = false
+                    }
+                }
+                options.showTimestamp = turn != -1
+                let take = Take(dual: true, turn: turn, targetName: turn == 1 ? "   " : "Blue Team")
                 let cut = Cut(start:0.25,end:1.25,from:0.5,to:0.75,speed: mode == .stats ? 0.5 : 1)
-                let plan = Plan(take:take,options:options,layout:mode,cut:cut,original:mode == .original)
+                // Photos also exports an original from the active layout, including Split.
+                let plan = Plan(take: take, options: options, layout: mode == .original ? .reaction : mode,
+                                cut: cut, original: mode == .original, wideOverride: alternate ? turn == 0 : nil,
+                                fillOverride: alternate ? false : nil)
                 let out = try await plan.export(soundClip)
                 let asset = AVURLAsset(url:out)
                 let length = try await asset.load(.duration).seconds
+                let track = try await asset.loadTracks(withMediaType: .video)[0]
+                let renderedRate = try await track.load(.nominalFrameRate)
+                guard abs(renderedRate - (cut.speed == 1 ? Float(fps) : 30)) < 1 else {
+                    throw Failure("Unexpected frame rate \(renderedRate) in \(mode)")
+                }
                 guard let audio = try await asset.loadTracks(withMediaType:.audio).first,
                       abs((try await audio.load(.timeRange)).duration.seconds - cut.duration) < 0.10 else {
                     throw Failure("Audio duration mismatch in " + mode.rawValue)
@@ -137,30 +477,82 @@ enum Smoke {
                     return bytes
                 }
                 guard abs(length-cut.duration)<0.08, image.extent.size == plan.size else { throw Failure("Size or duration \(mode) \(length)") }
-                if mode == .reaction && (rgb(540,480)[0]<180 || rgb(540,1333)[2]<120 || rgb(570,1333)[0]<155) { throw Failure("Split \(rgb(540,480)) \(rgb(570,1333))") }
-                if mode == .bubble && rgb(909,1749)[0]<200 { throw Failure("Bubble") }
-                if mode == .original && rgb(960,540)[0]>60 { throw Failure("Original") }
-                if mode == .clean && rgb(570,960)[0]>60 { throw Failure("Clean") }
+                let w = plan.size.width, h = plan.size.height
+                guard (w > h) == (alternate ? turn == 0 : turn != 0) else { throw Failure("Wrong format") }
+                // Check decoded video, including the extra landscape copy and Clean.
+                func hasText(_ rect: CGRect) -> Bool {
+                    let stride = Int(rect.width) * 4
+                    var bytes = [UInt8](repeating: 0, count: stride * Int(rect.height))
+                    context.render(image, toBitmap: &bytes, rowBytes: stride, bounds: rect,
+                                   format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                    return Swift.stride(from: 0, to: bytes.count, by: 4).contains {
+                        bytes[$0] > 180 && bytes[$0 + 1] > 180 && bytes[$0 + 2] > 160
+                    }
+                }
+                let inset: CGFloat = 90
+                let targetY: CGFloat = mode.usesStats ? 184 : 32
+                let targetX: CGFloat = mode.usesStats ? 90 : 32
+                guard hasText(CGRect(x: inset + 10, y: inset, width: 330, height: 56)) == options.showTimestamp,
+                      hasText(CGRect(x: targetX + 10, y: h - targetY - 56, width: 280, height: 56)) == (turn != 1)
+                else { throw Failure("Date or target mismatch in \(mode) at \(turn)") }
+                if mode.usesStats {
+                    guard hasText(CGRect(x: w - 430, y: h - 170, width: 330, height: 80)) == options.timer,
+                          hasText(CGRect(x: 80, y: 170, width: 920, height: 120)) == options.zoom,
+                          (rgb(115, h - 131)[0] > 180) == options.shows(.rec) else {
+                        throw Failure("Shared Stats missing in \(mode) at \(turn)")
+                    }
+                }
+                if mode == .stats {
+                    guard rgb(540, 480)[2] > 120,
+                          (rgb(115, h - 131)[0] > 180) == options.shows(.rec),
+                          hasText(CGRect(x: w - 430, y: h - 170, width: 330, height: 80)) == options.timer,
+                          hasText(CGRect(x: 80, y: 170, width: 920, height: 120)) == options.zoom,
+                          abs(plan.recordedSeconds(at: 0.5) - 0.625) < 0.001,
+                          abs(plan.recordedSeconds(at: 1) - 1) < 0.001 else {
+                        throw Failure("Stats HUD or timing mismatch at turn \(turn)")
+                    }
+                }
+                let upper = plan.upper, lower = plan.lower
+                if mode == .reaction && (rgb(lower.midX,lower.midY)[0] < 180 ||
+                    rgb(upper.midX,upper.midY)[2] < 120 || rgb(upper.midX + 30,upper.midY)[0] > 60) {
+                    throw Failure("Split")
+                }
+                if mode == .bubble && rgb(w-225,h-393)[0]<200 { throw Failure("Bubble") }
+                if mode == .original && (rgb(960,540)[0] > 60 || rgb(1820, 80)[2] < 120 || rgb(900, 1000)[2] < 120) {
+                    throw Failure("Original must fill the landscape canvas")
+                }
+                if mode.fullFramePreview && !alternate && (rgb(w/2,h-120)[2] < 120 || rgb(w/2,120)[2] < 120) {
+                    throw Failure("Unexpected bars in \(mode) at turn \(turn)")
+                }
+                if mode == .clean && rgb(w/2+30,h/2)[0]>60 { throw Failure("Clean") }
+                if mode == .clean {
+                    let k = min(w / (turn == 0 ? 720 : 1280), h / (turn == 0 ? 1280 : 720))
+                    let x = w / 2 + (turn == 0 ? 140 * k : 0), y = h / 2 + CGFloat(turn) * 140 * k
+                    guard rgb(x, y)[1] > 200, rgb(x + 19*k,y)[1] > 200, rgb(x,y + 19*k)[1] > 200,
+                          rgb(x + 30*k,y)[1] < 180, rgb(x,y + 30*k)[1] < 180 else {
+                        throw Failure("Distorted marker at turn \(turn), wide \(plan.wide)")
+                    }
+                }
                 if turn != 0 {
                     func upright(_ x: CGFloat, _ y: CGFloat, height: CGFloat) -> Bool {
                         let delta = CGFloat(turn) * 140 * height / 720
                         return rgb(x, y + delta)[1] > 200 && rgb(x, y - delta)[1] < 180
                     }
-                    if mode == .reaction && (!upright(540, plan.upper.midY, height: plan.upper.height)
-                        || !upright(540, plan.lower.midY, height: plan.lower.height)) {
+                    if mode == .reaction && (!upright(upper.midX, upper.midY, height: min(upper.height, upper.width * 9 / 16))
+                        || !upright(lower.midX, lower.midY, height: lower.height)) {
                         throw Failure("Reaction orientation \(turn)")
                     }
-                    if mode == .bubble && (!upright(909, 1749, height: 270) || !upright(540, 960, height: 1920)) {
+                    if mode == .bubble && (!upright(w-225, h-393, height: 270) || !upright(w/2, h/2, height: h)) {
                         throw Failure("Bubble orientation \(turn)")
                     }
                     if mode == .original && !upright(960, 540, height: 1080) {
                         throw Failure("Original orientation \(turn)")
                     }
                 }
-                passed.append("\(mode.rawValue)@\(turn)")
+                passed.append("\(mode.rawValue)@\(turn) \(Int(w))×\(Int(h)) \(Int(renderedRate.rounded()))fps")
                 try passed.joined(separator:", ").write(to:report.appendingPathExtension("progress"),atomically:true,encoding:.utf8)
             }
-            try "PASS \(passed) and audio timing, lift, settings migration, filters, trim, speed, dimensions".write(to:report,atomically:true,encoding:.utf8)
+            try "PASS \(passed) and dates, targets, Recent clips, audio timing, lift, settings migration, filters, trim, speed, dimensions".write(to:report,atomically:true,encoding:.utf8)
         } catch {
             model.problem = error.localizedDescription
             model.state = .unavailable
