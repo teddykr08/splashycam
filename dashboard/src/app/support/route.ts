@@ -28,9 +28,12 @@ footer {margin-top:38px;padding-top:16px;border-top:2px solid #1d2b3a}
 <h2>How does Raise to Record work?</h2>
 <p>When prompted, choose <strong>Enable</strong> to record automatically or <strong>Maybe Later</strong> to record manually. Splashy Cam remembers your choice. To change it, tap the gear and switch Raise to Record on or off in Mods.</p>
 <p>With Raise to Record on, lower your phone, then lift it to start recording video and sound. Lower it again to stop.</p>
+<h2>Can I get my clip back after discarding edits?</h2>
+<p>Yes. Tap the gear to open <strong>Mods → Recent clips</strong>. Your iPhone keeps the original for 48 hours after recording, even if you discard your edits or close the app. You can play or re-edit the original. Tap <strong>Save</strong> to keep a copy in Photos.</p>
+<h2>How do I delete an original right away?</h2>
+<p>In <strong>Mods → Recent clips</strong>, find the recording, tap <strong>Delete now</strong> and tap <strong>Delete now</strong> again to confirm. This permanently deletes the original. Copies in Photos and clips you’ve shared are unaffected.</p>
 <h2>What if my clip won’t load?</h2>
-<p>Splashy Cam retries once automatically. If the preview still won’t load, tap <strong>Try Again</strong> to keep your edits and retry. Stay in the app if you want to keep trying. Unsaved clips are temporary and are cleared when the app launches again.</p>
-<p>To return to the camera without saving, tap <strong>Discard Clip</strong> and confirm. Choose <strong>Cancel</strong> to keep the clip open.</p>
+<p>Tap <strong>Try Again</strong> to retry with your edits intact. To return to the camera, tap <strong>Leave review</strong> and confirm. You can reopen the original in Recent clips until it expires.</p>
 <h2>Why can’t I record or save?</h2>
 <p>Check Splashy Cam’s permissions in iOS Settings. Recording needs Camera and Microphone access. Saving needs permission to add videos to Photos.</p>
 <div class="box">
