@@ -455,7 +455,7 @@ enum Smoke {
                 await encoder.export()
             }
             var options = Options()
-            guard options.showMeAtEnd != true, options.scope, !options.raise, options.showTimestamp, options.face == .off, Face.allCases == [.off, .bubble, .split] else {
+            guard options.showMeAtEnd != true, options.scope, !options.raise, options.clock, options.showTimestamp, options.face == .off, Face.allCases == [.off, .bubble, .split] else {
                 throw Failure("Front camera defaults")
             }
             var saved = Options()
@@ -466,6 +466,15 @@ enum Smoke {
             saved.ink.style = .brackets
             let data = try JSONEncoder().encode(saved)
             var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            legacy["clock"] = false
+            var upgraded = try JSONDecoder().decode(Options.self, from: JSONSerialization.data(withJSONObject: legacy))
+            guard upgraded.clock, !upgraded.scope else { throw Failure("Live clock upgrade") }
+            upgraded.clock = false
+            let optedOut = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(upgraded))
+            guard !optedOut.clock, optedOut.showTimestamp else { throw Failure("Live clock opt-out") }
+            upgraded.showTimestamp = false
+            upgraded.clock = true
+            guard upgraded.clock, !upgraded.showTimestamp else { throw Failure("Separate live and export timestamps") }
             for (stored, expected) in [("Hidden", Face.off), ("Off", .off), ("Bubble", .bubble), ("Split", .split)] {
                 legacy["face"] = stored
                 let restored = try JSONDecoder().decode(Options.self, from: JSONSerialization.data(withJSONObject: legacy))

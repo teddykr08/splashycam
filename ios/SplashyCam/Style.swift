@@ -84,7 +84,14 @@ struct Options: Codable, Equatable {
     var face = Face.off, look = Look.none
     var raiseChoiceMade: Bool? = true
     var raise = false, volume = true, zoom = true, timer = true
-    var clock = false, decoration = true
+    var decoration = true
+    // Build 6 stored clock=false even when the switch was never touched.
+    // Start existing installs on the new default and retain future opt-outs.
+    private var hideLiveClock: Bool?
+    var clock: Bool {
+        get { hideLiveClock != true }
+        set { hideLiveClock = newValue ? nil : true }
+    }
     // Older settings have no export preference. The camera clock is independent.
     private var hideTimestamp: Bool?
     var showTimestamp: Bool {

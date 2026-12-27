@@ -323,7 +323,7 @@ struct Mods: View {
             rule
             setting("Recording timer", "timer", $options.timer)
             rule
-            setting("Camera clock", "clock.fill", $options.clock, "Live view only.")
+            setting("Camera clock", "clock.fill", $options.clock, "Show the date and time before and during recording in Scope and Handheld. Saved videos use the separate Date and time setting.")
             rule
             setting("Frame corners", "viewfinder", visibility(.corners))
         }
