@@ -22,18 +22,25 @@ footer {margin-top:38px;padding-top:16px;border-top:2px solid #1d2b3a}
 <img src="/icon.png" width="56" height="56" alt="">Splashy Cam</header>
 <main>
 <h1>App Support</h1>
-<p>Need help with the Splashy Cam iPhone app? Email us with your iPhone model, iOS version and a description of what happened. You can find your app version at the bottom of Mods. Please leave out private clips and personal information you don’t need to share.</p>
+<p>Need help with the Splashy Cam iPhone app? Email us with your iPhone model, iOS version, app version (at the bottom of Mods) and a description of what happened. Please leave out private clips and unnecessary personal information.</p>
+<h2>How do I start?</h2>
+<p>Choose Scope for a mounted phone with a crosshair, or Handheld for full-screen video. Switch modes in Mods → Camera. You can use the app without buying a mount.</p>
 <h2>How do I record with just the rear camera?</h2>
-<p>Tap the gear, select Off under Front camera and tap Done. On compatible phones, Bubble and Split show and record both views.</p>
+<p>In Mods → Camera, turn off <strong>film me too</strong> in Scope or <strong>Front camera</strong> in Handheld. These settings are remembered separately. Also turn off <strong>Show me at the end</strong>, which can record a separate three-second selfie with sound after you stop manually. Tap Done. Dual capture requires a compatible iPhone.</p>
 <h2>How does Raise to Record work?</h2>
-<p>When prompted, choose <strong>Enable</strong> to record automatically or <strong>Maybe Later</strong> to record manually. Splashy Cam remembers your choice. To change it, tap the gear and switch Raise to Record on or off in Mods.</p>
-<p>With Raise to Record on, lower your phone, then lift it to start recording video and sound. Lower it again to stop.</p>
-<h2>Can I get my clip back after discarding edits?</h2>
-<p>Yes. Tap the gear to open <strong>Mods → Recent clips</strong>. Your iPhone keeps the original for 48 hours after recording, even if you discard your edits or close the app. You can play or re-edit the original. Tap <strong>Save</strong> to keep a copy in Photos.</p>
-<h2>How do I delete an original right away?</h2>
-<p>In <strong>Mods → Recent clips</strong>, find the recording, tap <strong>Delete now</strong> and tap <strong>Delete now</strong> again to confirm. This permanently deletes the original. Copies in Photos and clips you’ve shared are unaffected.</p>
+<p>It starts off. Enable it in Mods → Camera, lower the phone, then lift it to start recording video and sound. Lower it again to stop. Stop manual recordings with the shutter or an enabled volume button.</p>
+<h2>How do I change labels?</h2>
+<p>Set Date and time and Target name for new clips in Mods → Display. Clear the name to stop adding it. For an existing recording, open Edit → Layout and switch off the labels you want to hide. Save or share from that preview. These edits leave the original unchanged.</p>
+<h2>What does Save do?</h2>
+<p>Save adds the finished video to Photos. For landscape recordings the app also tries to save a plain rear-camera HD copy with the same trim, at normal speed, without labels or a selfie ending. Share sends only the selected export.</p>
+<h2>Where is my recording?</h2>
+<p>Open Mods → Recent clips within 48 hours. Play the original, tap Re-edit to change it, or tap Save to export with its original settings. Leaving review discards unsaved edits. An open clip stays available until you leave review.</p>
+<h2>How do I delete an original?</h2>
+<p>In Mods → Recent clips, tap Delete now and confirm. This removes the original and any selfie ending. Saved and shared copies stay where they are.</p>
+<h2>Why did my recording stop?</h2>
+<p>Switching apps, locking your screen, a camera interruption or low storage can stop recording. Remaining time is an estimate. Free space before recording and exporting. After a crash, reopen Splashy Cam and check Recent clips. The end may be missing and very short recordings may not be recoverable.</p>
 <h2>What if my clip won’t load?</h2>
-<p>Tap <strong>Try Again</strong> to retry with your edits intact. To return to the camera, tap <strong>Leave review</strong> and confirm. You can reopen the original in Recent clips until it expires.</p>
+<p>Tap Try Again. If a selfie ending fails, you can continue without it. To return to the camera, tap Leave review and confirm.</p>
 <h2>Why can’t I record or save?</h2>
 <p>Check Splashy Cam’s permissions in iOS Settings. Recording needs Camera and Microphone access. Saving needs permission to add videos to Photos.</p>
 <div class="box">
