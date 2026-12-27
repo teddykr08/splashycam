@@ -3,6 +3,20 @@ import SwiftUI
 import CoreMotion
 import AVFoundation
 
+struct RecordingBudget {
+    let seconds: Int
+    let low: Bool
+    init(bytes: Int64, width: Int, dual: Bool, landscape: Bool, elapsed: Double) {
+        // Match Movie's 12 bits per pixel per second. Include overhead and two
+        // polling intervals, and leave room for the rendered file and Photos.
+        let capture = Double(width * (width * 16 / 9)) * (dual ? 3 : 1.5) * 1.1 + 32_000
+        let export = landscape ? 9_000_000.0 : 6_000_000.0
+        let free = Double(bytes) - 180_000_000 - 4 * capture - max(0, elapsed) * export
+        seconds = Int(max(0, free / (capture + export)))
+        low = bytes < 1_000_000_000 || seconds < 90
+    }
+}
+
 struct Lift {
     var armed = false
     var count = 0
@@ -29,6 +43,7 @@ final class CameraModel: ObservableObject {
     @Published private(set) var frontPaused = false
     private var requestedFront = false
     private var raiseEnabled = false
+    @Published var endingMissing = false
     @Published var problem = ""
     @Published var settings = false
     @Published var factor: CGFloat = 1
@@ -45,29 +60,66 @@ final class CameraModel: ObservableObject {
         let angle = preferences.scope ? (preferences.sights?[sightKey] ?? Sight.automatic(lens: camera.lens, turn: turn)) : nil
         let crop = camera.crop(zoom: factor, sight: angle, turn: preferences.scope ? turn : nil)
         camera.frame(crop)
-        sightMessage = crop.limited ? "phone looks crooked, straighten it in the mount." : ""
+        sightMessage = crop.limited ? "Straighten the phone in its mount and try again." : ""
     }
 
-    func calibrate(_ tap: CGPoint, size: CGSize, options: inout Options) {
-        guard options.scope, let camera, state == .idle else { return }
-        let angle = options.sights?[sightKey] ?? Sight.automatic(lens: camera.lens, turn: turn)
-        let (result, limited) = camera.crop(zoom: factor, sight: angle, turn: turn).calibrate(tap, in: size, turn: turn)
-        if options.sights == nil { options.sights = [:] }
-        options.sights?[sightKey] = result
+    var checkAimOnOpen = false
+    @Published private(set) var draftSight: Sight?
+    private var aimHistory: [Sight?] = []
+
+    func undoAdjustment(_ options: Options) {
+        guard let previous = aimHistory.popLast(), let camera else { return }
+        draftSight = previous
+        if let previous {
+            let crop = camera.crop(zoom: factor, sight: previous, turn: turn)
+            camera.frame(crop)
+            sightMessage = crop.limited ? "Straighten the phone in its mount and try again." : "Spray again to check."
+        } else {
+            refreshSight(options)
+        }
+    }
+
+    func beginCalibration() {
+        aimHistory.removeAll()
+        draftSight = nil
+        sightMessage = ""
+        zeroing = true
+    }
+
+    func finishCalibration(_ options: inout Options, commit: Bool) {
+        if commit, let draftSight {
+            options.setAim(draftSight, for: sightKey)
+        }
+        aimHistory.removeAll()
+        draftSight = nil
+        zeroing = false
         refreshSight(options)
-        sightMessage = limited ? "phone looks crooked, straighten it in the mount." : "Spray again to check"
+        sightMessage = ""
+    }
+
+    func calibrate(_ tap: CGPoint, size: CGSize, options: Options) {
+        guard options.scope, let camera, state == .idle else { return }
+        let angle = draftSight ?? options.sights?[sightKey] ?? Sight.automatic(lens: camera.lens, turn: turn)
+        let (result, limited) = camera.crop(zoom: factor, sight: angle, turn: turn).calibrate(tap, in: size, turn: turn)
+        aimHistory.append(draftSight)
+        draftSight = result
+        camera.frame(camera.crop(zoom: factor, sight: result, turn: turn))
+        sightMessage = limited ? "Straighten the phone in its mount and try again." : "Spray again to check"
     }
     enum ClipAction { case play, edit, save }
     var action: ClipAction?
     @Published var lowStorage = false
+    @Published var remainingSeconds: Int?
     @Published var showingRecent = false
     @Published var recent = [RecentClip]()
     @Published var recentError = ""
     private var finishTask = UIBackgroundTaskIdentifier.invalid
 
     func refreshRecent() {
-        do { recent = try RecentClips.shared.list() }
-        catch { recentError = error.localizedDescription }
+        do {
+            recent = try RecentClips.shared.list(protecting: clip)
+            recentError = ""
+        } catch { recentError = error.localizedDescription }
     }
 
     func reopen(_ item: RecentClip, action: ClipAction) {
@@ -76,6 +128,7 @@ final class CameraModel: ObservableObject {
             recentError = "This clip is no longer available."
             return
         }
+        endingMissing = false
         self.action = action
         state = .finishing
         showingRecent = false
@@ -92,10 +145,16 @@ final class CameraModel: ObservableObject {
     @discardableResult
     func checkStorage() -> Bool {
         guard let bytes = RecentClips.availableBytes() else { return true }
-        lowStorage = bytes < 1_000_000_000
-        let critical = bytes < 150_000_000
-        if critical && state == .recording { stop() }
-        return !critical
+        let running = state == .recording || state == .starting || state == .finishing
+        let budget = RecordingBudget(bytes: bytes, width: camera?.width ?? 1080,
+                                     dual: running ? info.dual : camera?.frontFeed != nil && !frontPaused,
+                                     landscape: turn != 0, elapsed: running ? Date().timeIntervalSince(startTime) : 0)
+        lowStorage = budget.low
+        remainingSeconds = budget.low ? budget.seconds : nil
+        if budget.seconds == 0 && state == .recording {
+            stop(notice: "Recording stopped early to leave space for saving.")
+        }
+        return budget.seconds >= (state == .idle || state == .finishing ? 5 : 1)
     }
 
     @Published var targetName = RecentClips.shared.loadTarget()
@@ -178,7 +237,7 @@ final class CameraModel: ObservableObject {
         switch result {
         case .success(let device):
             camera = device
-            if device.scope && requestedFront {
+            if requestedFront {
                 frontPaused = device.frontFeed == nil
                 device.monitorFront(on: hardware) { [weak self] in
                     Task { @MainActor in
@@ -190,12 +249,14 @@ final class CameraModel: ObservableObject {
             factor = max(1, magnification / device.base)
             refreshSight(options)
             state = .idle
+            if checkAimOnOpen && options.scope { beginCalibration() }
+            checkAimOnOpen = false
             for notification in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] {
                 observers.append(NotificationCenter.default.addObserver(forName: notification, object: device.session,
                                                                         queue: .main) { [weak self] _ in
                     Task { @MainActor in
                         guard let self, token == self.generation else { return }
-                        if self.state == .recording || self.state == .starting { self.stop() }
+                        if self.state == .recording || self.state == .starting { self.stop(notice: "The camera was interrupted. Check the end of your clip.") }
                         else if self.state == .idle {
                             self.zeroing = false
                             self.close()
@@ -231,6 +292,7 @@ final class CameraModel: ObservableObject {
 
     @Published private(set) var endingPending = false
     @Published private(set) var endingStart: Date?
+    private var endingSkipped = false
     private var endingTimer: Task<Void, Never>?
     private var endingCamera: Capture?
     var endingFeed: PreviewFeed? { endingCamera?.rearFeed }
@@ -240,7 +302,7 @@ final class CameraModel: ObservableObject {
         endingTimer?.cancel()
         zeroing = false
         active = false
-        if state == .recording || state == .starting { stop() }
+        if state == .recording || state == .starting { stop(notice: "Recording stopped when Splashy Cam left the screen.") }
         if state == .idle || state == .loading { state = .loading; close() }
     }
 
@@ -253,7 +315,7 @@ final class CameraModel: ObservableObject {
             let level = -sqrt(x*x + y*y)
             Task { @MainActor in
                 guard let self, self.active else { return }
-                if self.state == .idle && !self.zeroing && level < -0.65 {
+                if self.state == .idle && (!self.zeroing || self.draftSight == nil) && level < -0.65 {
                     let direction = abs(x) > abs(y) + 0.1 ? (x < 0 ? 1 : -1) : (abs(y) > abs(x) + 0.1 ? 0 : self.turn)
                     if direction != self.turn { self.turn = direction }
                 }
@@ -297,17 +359,19 @@ final class CameraModel: ObservableObject {
             return
         }
         action = nil
+        endingMissing = false
         state = .starting
         automatic = auto
         startTime = Date()
         info = Take(dual: camera.frontFeed != nil && !frontPaused, turn: turn, date: startTime,
                     zoom: factor * camera.base, targetName: targetName.trimmingCharacters(in: .whitespacesAndNewlines))
+        info.appearance = preferences.clipAppearance
         if camera.scope {
             let angle = preferences.sights?[sightKey] ?? Sight.automatic(lens: camera.lens, turn: turn)
             info.scope = ScopeRecording(sight: angle, field: camera.crop(zoom: factor, sight: angle, turn: turn).field, zoom: factor)
         }
         camera.start(take: info, interrupted: { [weak self] in
-            Task { @MainActor in self?.stop() }
+            Task { @MainActor in self?.stop(notice: "Recording stopped early because the recorder encountered an error.") }
         }) { error in
             Task { @MainActor in
                 guard self.state == .starting else { return }
@@ -329,21 +393,25 @@ final class CameraModel: ObservableObject {
         }
     }
 
-    func stop(manual: Bool = false) {
+    func stop(manual: Bool = false, notice: String? = nil) {
         guard let camera, state == .recording || state == .starting else { return }
         state = .finishing
-        endingPending = manual && active && preferences.showMeAtEnd == true && checkStorage()
+        let wantsEnding = manual && active && preferences.showMeAtEnd == true
+        endingSkipped = false
+        endingPending = wantsEnding && checkStorage()
         // Also cover a normal stop immediately followed by locking the phone.
         finishTask = UIApplication.shared.beginBackgroundTask(withName: "Finish recording") { [weak self] in
             self?.endFinishTask()
         }
-        camera.stop { result in
+        info.stopNotice = notice
+        camera.stop(notice: notice) { result in
             Task { @MainActor in
                 defer { self.endFinishTask() }
                 self.refreshRecent()
                 switch result {
                 case .success(let url):
                     if let saved = self.recent.first(where: { $0.url == url }) { self.info = saved.take }
+                    self.clip = url
                     if self.endingPending && self.active {
                         self.endFinishTask()
                         await self.recordEnding(for: url)
@@ -351,9 +419,11 @@ final class CameraModel: ObservableObject {
                     await self.preparePlaybackAudio()
                     self.endingPending = false
                     self.transitionFeed = nil
-                    self.clip = url
+                    self.endingMissing = wantsEnding && !self.endingSkipped && !FileManager.default.fileExists(atPath: Ending.url(for: url).path)
                     self.state = .review
-                case .failure(let error): self.endingPending = false; self.fail(error)
+                case .failure(let error):
+                    self.endingPending = false
+                    self.fail(Failure([notice, error.localizedDescription, "Reopen Splashy Cam and check Recent clips for a partial recording."].compactMap { $0 }.joined(separator: " ")))
                 }
             }
         }
@@ -363,7 +433,10 @@ final class CameraModel: ObservableObject {
 
     func stopEnding() {
         if let endingTimer { endingTimer.cancel() }
-        else { endingPending = false }
+        else {
+            endingSkipped = true
+            endingPending = false
+        }
     }
 
     // Called only after RecentClips.commit. No failure here can affect the original.

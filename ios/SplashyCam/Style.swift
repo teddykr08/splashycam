@@ -102,8 +102,40 @@ struct Options: Codable, Equatable {
     var scope: Bool { sightEnabled ?? true }
     var leftHanded: Bool?
     var sights: [String: Sight]?
+    struct PreviousAim: Codable, Equatable {
+        let value: Sight? // nil restores automatic aim
+    }
+    var previousAims: [String: PreviousAim]?
+
+    mutating func setAim(_ value: Sight?, for key: String) {
+        guard sights?[key] != value else { return }
+        if previousAims == nil { previousAims = [:] }
+        previousAims?[key] = PreviousAim(value: sights?[key])
+        if sights == nil { sights = [:] }
+        sights?[key] = value
+    }
+
+    mutating func undoAim(for key: String) {
+        guard let previous = previousAims?.removeValue(forKey: key) else { return }
+        if sights == nil { sights = [:] }
+        sights?[key] = previous.value
+    }
     func shows(_ item: HUDItem) -> Bool { hiddenHUD?.contains(item) != true }
     var ink = Ink()
+    // Only store rendering preferences with the movie. Calibration lives in ScopeRecording.
+    var clipAppearance: Options {
+        var result = Options()
+        result.face = face
+        result.look = look
+        result.timer = timer
+        result.zoom = zoom
+        result.decoration = decoration
+        result.ink = ink
+        result.hiddenHUD = hiddenHUD
+        result.showTimestamp = showTimestamp
+        return result
+    }
+
     static let key = "SplashyCam.v1"
     static func load() -> Options {
         let defaults = UserDefaults.standard

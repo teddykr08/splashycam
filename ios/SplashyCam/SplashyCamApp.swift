@@ -84,6 +84,23 @@ struct CameraChoice<Actions: View>: View {
 struct CameraScreen: View {
     @StateObject private var model = CameraModel()
     @State private var options = Options.load()
+    @AppStorage("SplashyCam.setupComplete") private var setupComplete = false
+    @State private var attaching = false
+    @State private var fineTune = false
+    private var needsSetup: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if CommandLine.arguments.contains("-demo") || CommandLine.arguments.contains("-checkMovie") { return false }
+        #endif
+        return !setupComplete
+    }
+
+    private func startCamera(mounted: Bool? = nil) {
+        if let mounted { options.sightEnabled = mounted }
+        model.checkAimOnOpen = mounted == true
+        setupComplete = true
+        restart()
+    }
+
     @State private var demo = false
     @State private var demoRecording = false
     @State private var demoRear: PreviewFeed?
@@ -98,9 +115,30 @@ struct CameraScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let url = model.clip, model.state == .review || model.state == .edit {
-                Review(action: model.action, url: url, take: model.info, options: $options, editing: model.state == .edit, edit: { model.state = .edit }, done: {
+            if needsSetup {
+                CameraChoice(title: attaching ? "Attach your phone" : "How are you filming?",
+                             message: attaching ? "Keep the rear lenses clear and facing forward. Scope detects the position and remembers your aim for each lens." : "You can switch anytime in Mods → Camera.") {
+                    if attaching {
+                        MountGuide()
+                        Button("Check my aim") { startCamera(mounted: true) }.buttonStyle(SplashButton())
+                        Button("Back") { attaching = false }.font(.brandLabel).frame(minHeight: 44)
+                    } else {
+                        Button { attaching = true } label: {
+                            Label("Mounted on my water gun", systemImage: "scope").frame(maxWidth: .infinity)
+                        }.buttonStyle(SplashButton())
+                        Button { startCamera(mounted: false) } label: {
+                            Label("Holding my phone", systemImage: "hand.raised.fill").frame(maxWidth: .infinity)
+                        }.buttonStyle(SplashButton(fill: .sky))
+                    }
+                    Button("Skip for now") {
+                        if attaching { options.sightEnabled = true }
+                        startCamera()
+                    }.font(.brandLabel).frame(minHeight: 44)
+                }
+            } else if let url = model.clip, model.state == .review || model.state == .edit {
+                Review(action: model.action, url: url, take: model.info, options: model.info.appearance ?? options, endingMissing: model.endingMissing, done: {
                     model.clip = nil
+                    model.refreshRecent()
                     Clips.clear()
                     restart()
                 })
@@ -139,6 +177,10 @@ struct CameraScreen: View {
             }
         }
         .statusBarHidden()
+        .onChange(of: keepAwake, initial: true) { _, awake in
+            UIApplication.shared.isIdleTimerDisabled = awake
+        }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .sheet(isPresented: $model.showingRecent) { RecentList(model: model) }
         .task(id: model.recent.last?.expires) {
             guard let next = model.recent.last?.expires else { return }
@@ -155,9 +197,14 @@ struct CameraScreen: View {
             }
         }
         .task {
-            do { try await RecentClips.shared.recover() }
-            catch { model.recentError = error.localizedDescription }
-            model.refreshRecent()
+            let openOnLaunch = !needsSetup
+            do {
+                try await RecentClips.shared.recover()
+                model.refreshRecent()
+            } catch {
+                model.refreshRecent()
+                model.recentError = error.localizedDescription
+            }
             #if DEBUG && targetEnvironment(simulator)
             let args = CommandLine.arguments
             if args.contains("-demo") {
@@ -181,13 +228,13 @@ struct CameraScreen: View {
                 return
             }
             #endif
-            await model.open(options)
+            if openOnLaunch { await model.open(options) }
         }
         .onChange(of: phase) { _, value in
             if value == .background { model.background() }
             if value == .active && !model.active {
                 model.active = true
-                if !model.settings && [.loading, .unavailable].contains(model.state) { restart() }
+                if !needsSetup && !model.settings && [.loading, .unavailable].contains(model.state) { restart() }
             }
         }
         .onChange(of: options) { previous, value in
@@ -198,6 +245,11 @@ struct CameraScreen: View {
                 model.camera?.updatePreview(look: value.look)
             }
         }
+    }
+
+    private var keepAwake: Bool {
+        phase == .active && !needsSetup && !model.settings && !model.showingRecent &&
+            [.idle, .starting, .recording, .finishing].contains(model.state)
     }
 
     private var storagePollInterval: Int { phase == .active ? (recording ? 2 : 10) : 0 }
@@ -219,8 +271,11 @@ struct CameraScreen: View {
 
     private var recLabel: some View {
         HStack(spacing: 6) {
-            Circle().fill(recording ? Color.red : Color.cream.opacity(0.4)).frame(width: 11, height: 11)
-            Text("REC")
+            if recording {
+                Circle().fill(Color.red).frame(width: 11, height: 11)
+                    .accessibilityLabel("Recording")
+                if options.shows(.rec) { Text("REC") }
+            }
             if front != nil { Image(systemName: "2.circle") }
         }.font(.system(size: 18, weight: .bold, design: .monospaced))
     }
@@ -248,14 +303,14 @@ struct CameraScreen: View {
                 if sideways {
                     VStack(spacing: 6) {
                         recLabel
-                        timer
+                        if options.timer { timer }
                         stripFace
                         Spacer()
-                        metric("ZOOM", String(format: "%.2g×", (model.camera?.base ?? 1) * model.factor))
+                        if options.zoom { metric("ZOOM", String(format: "%.2g×", (model.camera?.base ?? 1) * model.factor)) }
                         Spacer()
-                        metric("FILTER", options.look.rawValue)
+                        if options.shows(.filter) { metric("FILTER", options.look.rawValue) }
                         Spacer()
-                        clock
+                        if options.clock { clock }
                     }.padding(.vertical, front == nil ? 36 : 10)
                 } else {
                     HStack {
@@ -263,7 +318,7 @@ struct CameraScreen: View {
                         Spacer()
                         stripFace
                         Spacer()
-                        timer
+                        if options.timer { timer }
                     }.padding(.horizontal, 22)
                 }
             }
@@ -273,14 +328,16 @@ struct CameraScreen: View {
 
     private var portraitFooter: some View {
         HStack(spacing: 12) {
-            TimelineView(.periodic(from: .now, by: 1)) { tick in
-                Text(StatsTime.stamp(tick.date))
-                    .font(.system(size: 14, weight: .bold, design: .monospaced))
+            if options.clock {
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    Text(StatsTime.stamp(tick.date))
+                        .font(.system(size: 14, weight: .bold, design: .monospaced))
+                }
             }
             Spacer(minLength: 0)
-            metric("ZOOM", String(format: "%.2g×", (model.camera?.base ?? 1) * model.factor))
+            if options.zoom { metric("ZOOM", String(format: "%.2g×", (model.camera?.base ?? 1) * model.factor)) }
             Spacer(minLength: 0)
-            metric("FILTER", options.look.rawValue)
+            if options.shows(.filter) { metric("FILTER", options.look.rawValue) }
         }
         .lineLimit(1).minimumScaleFactor(0.65)
         .foregroundStyle(Color.cream).padding(.horizontal, 22)
@@ -314,9 +371,13 @@ struct CameraScreen: View {
                 readouts
             } else {
                 VStack(spacing: 0) {
-                    ViewThatFits(in: .horizontal) {
-                        zoomPill.fixedSize()
-                        zoomButtons(compact: true).fixedSize()
+                    Group {
+                        if options.zoom {
+                            ViewThatFits(in: .horizontal) {
+                                zoomPill.fixedSize()
+                                zoomButtons(compact: true).fixedSize()
+                            }
+                        } else { Spacer() }
                     }.frame(maxHeight: .infinity)
                     shutter
                     modsButton.frame(maxHeight: .infinity)
@@ -332,36 +393,52 @@ struct CameraScreen: View {
 
     private var calibration: some View {
         GeometryReader { geo in
-            let checking = !model.sightMessage.isEmpty
+            let checking = model.draftSight != nil
             Color.clear.contentShape(Rectangle()).onTapGesture { point in
-                model.calibrate(point, size: geo.size, options: &options)
+                model.calibrate(point, size: geo.size, options: options)
             }
             VStack {
-                Text(checking ? model.sightMessage : "Mount your phone. Aim about 5 m away, spray, then tap where the water hit.")
+                VStack(spacing: 3) {
+                    Text("Check your aim").font(.headlineBrand(20))
+                    Text(checking ? model.sightMessage : "Spray at something about 5 metres away. Tap where the water lands.")
+                }
                     .multilineTextAlignment(.center).font(.brandLabel).padding(10)
                     .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 16))
                     .allowsHitTesting(false)
                 Spacer()
                 HStack(spacing: 6) {
                     if checking {
+                        Button { model.undoAdjustment(options) } label: {
+                            Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44)
+                                .background(Color.navy, in: Circle())
+                        }.accessibilityLabel("Undo adjustment")
+                    }
+                    if checking || fineTune {
                         ForEach(["left", "up", "down", "right"], id: \.self) { direction in
                             Button {
                                 let dx: CGFloat = direction == "left" ? -2 : direction == "right" ? 2 : 0
                                 let dy: CGFloat = direction == "up" ? -2 : direction == "down" ? 2 : 0
                                 model.calibrate(CGPoint(x: geo.size.width/2 + dx, y: geo.size.height/2 + dy),
-                                                size: geo.size, options: &options)
+                                                size: geo.size, options: options)
                             } label: {
                                 Image(systemName: "arrow." + direction).frame(width: 40, height: 44)
                                     .background(Color.navy, in: Capsule())
                             }.accessibilityLabel("Shift crop " + direction)
                         }
                     }
-                    Button(checking ? "Done" : "Cancel") {
-                        model.zeroing = false
-                        model.sightMessage = ""
-                    }.buttonStyle(SplashButton(compact: true))
                 }
-            }.foregroundStyle(.white).padding(10).padding(.bottom, sideways ? 0 : 32)
+                HStack(spacing: 6) {
+                    Button("Skip for now") { model.finishCalibration(&options, commit: false) }
+                        .buttonStyle(SplashButton(fill: .cream, compact: true))
+                    if !checking && !fineTune {
+                        Button("Adjust aim") { fineTune = true }
+                            .buttonStyle(SplashButton(fill: .sky, compact: true))
+                    }
+                    Button("Looks good") { model.finishCalibration(&options, commit: true) }
+                        .buttonStyle(SplashButton(compact: true))
+                }.lineLimit(1).minimumScaleFactor(0.75)
+            }.onDisappear { fineTune = false }
+            .foregroundStyle(.white).padding(10).padding(.bottom, sideways ? 0 : 32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -397,7 +474,7 @@ struct CameraScreen: View {
                     } else if !sideways && !model.zeroing {
                         VStack(spacing: 16) {
                             Spacer()
-                            zoomPill
+                            if options.zoom { zoomPill }
                             ZStack {
                                 shutter
                                 modsButton.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16)
@@ -435,6 +512,12 @@ struct CameraScreen: View {
                     }
 
                     if recording {
+                        if !options.shows(.rec) {
+                            Circle().fill(Color.red).frame(width: 12, height: 12)
+                                .accessibilityLabel("Recording").padding(20)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .padding(hudInsets).allowsHitTesting(false)
+                        }
                         recordingHUD
                             .padding(hudInsets)
                             .allowsHitTesting(false)
@@ -445,8 +528,17 @@ struct CameraScreen: View {
                             .disabled(startingCamera)
                     }
                 }
-                if model.lowStorage && !model.zeroing && model.state != .unavailable {
-                    Label("Low storage · Recording may stop", systemImage: "exclamationmark.triangle.fill")
+                if model.frontPaused && !model.zeroing && (model.state == .idle || recording) {
+                    Text("Front camera unavailable · Rear camera only")
+                        .font(.brandDetail).multilineTextAlignment(.center)
+                        .padding(10).background(Color.cream, in: Capsule())
+                        .foregroundStyle(Color.warning)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .padding(.top, safe.top + (scoped && !sideways ? 40 : 8))
+                        .padding(.horizontal, sideways ? 120 : 12).allowsHitTesting(false)
+                }
+                if model.lowStorage && !model.zeroing && (recording || model.state == .idle) {
+                    Label("Low storage · About \(model.remainingSeconds ?? 0)s left", systemImage: "exclamationmark.triangle.fill")
                         .font(.brandDetail).padding(10).background(Color.cream, in: Capsule())
                         .foregroundStyle(Color.warning).offset(y: 54).allowsHitTesting(false)
                 }
@@ -654,13 +746,14 @@ struct CameraScreen: View {
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { event in
                 if initialZoom == nil { initialZoom = model.factor }
                 let up = -event.translation.height
-                if abs(up) > 10 && !dragged {
+                if abs(up) >= 32 && abs(up) > abs(event.translation.width) && !dragged && (model.state == .recording || up > 0) {
                     dragged = true
                     if model.state == .idle { model.start(auto: false) }
                 }
                 if dragged { model.zoom((initialZoom ?? 1) * pow(2, up / 125)) }
-            }.onEnded { _ in
-                if !dragged { model.toggle() }
+            }.onEnded {
+                let movement = hypot($0.translation.width, $0.translation.height)
+                if !dragged && movement < 32 { model.toggle() }
                 initialZoom = nil
                 dragged = false
             })
@@ -691,5 +784,36 @@ private extension View {
         font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(Color.cream)
             .padding(.horizontal, 10).frame(minHeight: 32)
             .background(Color.navy.opacity(0.82), in: RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+
+private struct MountGuide: View {
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            position("Side", turn: 0)
+            position("Top · left", turn: 1)
+            position("Top · right", turn: -1)
+        }.padding(.vertical, 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Mount upright on the side, or sideways on top with the cameras on either end.")
+    }
+
+    private func position(_ title: String, turn: Int) -> some View {
+        VStack(spacing: 8) {
+            ZStack(alignment: .bottom) {
+                RoundedRectangle(cornerRadius: 6).fill(Color.sky)
+                    .frame(width: 32, height: 30).sticker(RoundedRectangle(cornerRadius: 6))
+                    .offset(x: turn == 0 ? 22 : 0)
+                RoundedRectangle(cornerRadius: 8).fill(Color.navy)
+                    .frame(width: 36, height: 70)
+                    .overlay(alignment: .topLeading) {
+                        Circle().fill(Color.tangerine).frame(width: 11, height: 11).padding(5)
+                    }
+                    .rotationEffect(.degrees(-90 * Double(turn)))
+                    .offset(x: turn == 0 ? -15 : 0, y: turn == 0 ? 0 : -15)
+            }.frame(maxWidth: .infinity)
+            Text(title).font(.brandDetail)
+        }
     }
 }

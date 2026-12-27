@@ -81,7 +81,18 @@ enum Smoke {
         defer { try? files.removeItem(at: store.root) }
         try store.saveTarget("Blue Team")
         guard store.loadTarget() == "Blue Team" else { throw Failure("Target persistence") }
-        let take = Take(dual: true, turn: -1, zoom: 2.5, targetName: store.loadTarget())
+        var appearance = Options()
+        appearance.look = .night
+        appearance.face = .split
+        appearance.decoration = false
+        appearance.ink.rgb = 0x00FFFF
+        appearance.sights = ["test": Sight(x: 1, y: 2)]
+        let take = Take(dual: true, turn: -1, zoom: 2.5, targetName: store.loadTarget(),
+                        appearance: appearance.clipAppearance)
+        appearance.look = .none
+        let legacy = try JSONDecoder().decode(Take.self, from: JSONEncoder().encode(Take(dual: true)))
+        guard legacy.appearance == nil, legacy.initialLayout == .bubble,
+              Take(dual: true, frontEnd: 0).initialLayout == .stats else { throw Failure("Legacy layout") }
         try store.saveTarget("")
         guard store.loadTarget().isEmpty else { throw Failure("Clear target") }
         let pending = try store.begin(take)
@@ -94,6 +105,11 @@ enum Smoke {
         guard let item = try store.list().first, item.take.turn == -1, item.take.zoom == 2.5,
               item.take.dual, item.take.targetName == "Blue Team", files.contentsEqual(atPath: source.path, andPath: item.url.path),
               try store.list(now: item.expires.addingTimeInterval(-1)).count == 1,
+              item.take.stopNotice?.contains("Recovered") == true, item.take.appearance?.look == .night, item.take.appearance?.decoration == false,
+              item.take.appearance?.ink.rgb == 0x00FFFF, item.take.appearance?.sights == nil,
+              item.take.initialLayout == .reaction,
+              try store.list(now: item.expires, protecting: item.url).isEmpty,
+              files.fileExists(atPath: item.url.path),
               try store.list(now: item.expires).isEmpty, !files.fileExists(atPath: item.url.path)
         else { throw Failure("Recovery, retention or metadata") }
         let next = try store.begin(take)
@@ -322,6 +338,28 @@ enum Smoke {
         let report = FileManager.default.temporaryDirectory.appendingPathComponent("check.txt")
         do {
             try "Running".write(to: report, atomically: true, encoding: .utf8)
+            let hd = RecordingBudget(bytes: 2_000_000_000, width: 1080, dual: false, landscape: false, elapsed: 0)
+            let pair = RecordingBudget(bytes: 2_000_000_000, width: 1080, dual: true, landscape: false, elapsed: 0)
+            let uhd = RecordingBudget(bytes: 2_000_000_000, width: 2160, dual: false, landscape: true, elapsed: 0)
+            let full = RecordingBudget(bytes: 300_000_000, width: 2160, dual: false, landscape: true, elapsed: 20)
+            guard hd.seconds > pair.seconds, pair.seconds > uhd.seconds, uhd.low,
+                  !hd.low, full.low, full.seconds == 0 else { throw Failure("Storage budget") }
+            var profiles = Options()
+            let first = Sight(x: 0.02, y: 0.01)
+            let second = Sight(x: 0.03, y: 0.04)
+            profiles.setAim(first, for: "main.0")
+            profiles.setAim(second, for: "ultra.1")
+            profiles.setAim(second, for: "main.0")
+            profiles = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(profiles))
+            profiles.undoAim(for: "main.0")
+            guard profiles.sights?["main.0"] == first, profiles.sights?["ultra.1"] == second else {
+                throw Failure("Aim profile isolation")
+            }
+            profiles.setAim(nil, for: "main.0")
+            profiles.undoAim(for: "main.0")
+            profiles.undoAim(for: "ultra.1")
+            guard profiles.sights?["main.0"] == first, profiles.sights?["ultra.1"] == nil,
+                  profiles.previousAims?.isEmpty == true else { throw Failure("Undo aim reset") }
             if CommandLine.arguments.contains("-checkScope") {
                 try await checkScope(model)
                 try "PASS scope".write(to: report, atomically: true, encoding: .utf8)
@@ -332,7 +370,12 @@ enum Smoke {
             for _ in 0..<4 { precondition(!lift.update(y: -0.3, recording: false)) }
             for i in 0..<4 { precondition(lift.update(y: -1, recording: false) == (i == 3)) }
             for i in 0..<4 { precondition(lift.update(y: -0.2, recording: true) == (i == 3)) }
-            let movie = try Movie(width: 720, take: Take(dual: true))
+            let interrupt = CommandLine.arguments.contains("-interruptMovie")
+            var testTake = Take(dual: true)
+            if interrupt {
+                testTake.scope = ScopeRecording(sight: Sight(x: 0, y: 0), field: 90, zoom: 1)
+            }
+            let movie = try Movie(width: 720, take: testTake)
             let context = CIContext()
             let detail = try checkDetail(context)
             let quick = CommandLine.arguments.contains("-quick")
@@ -346,7 +389,11 @@ enum Smoke {
             }
             let face = marked(CIImage(color: CIColor(red: 1, green: 0.45, blue: 0.1)).cropped(to: movie.bounds))
             let fps: Int32 = CommandLine.arguments.contains("-sixty") ? 60 : 30
-            let interrupt = CommandLine.arguments.contains("-interruptMovie")
+            let withSound = interrupt && CommandLine.arguments.contains("-withSound")
+            let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
+            let packet = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1600)!
+            packet.frameLength = 1600
+            for n in 0..<1600 { packet.floatChannelData![0][n] = Float(0.05 * sin(Double(n)*0.05)) }
             for i in 0...Int(fps * (interrupt ? 8 : 2)) {
                 while !movie.video.isReadyForMoreMediaData {
                     if movie.writer.status == .failed { throw Failure("Writer failed.") }
@@ -354,8 +401,26 @@ enum Smoke {
                 }
                 let bg = CIImage(color: CIColor(red: 0.03, green: CGFloat(i) * 0.3 / CGFloat(fps), blue: 0.65)).cropped(to: movie.bounds)
                 let frame = interrupt ? CIFilter(name: "CIRandomGenerator")!.outputImage!.cropped(to: movie.bounds) : marked(bg)
-                movie.append(frame, face: face, time: CMTime(value: Int64(i), timescale: fps), context: context)
-                if interrupt && i == 0 { movie.audio.markAsFinished() }
+                movie.append(frame, face: interrupt && i >= 90 ? nil : face,
+                             time: CMTime(value: Int64(i), timescale: fps), context: context,
+                             zoom: interrupt && i >= 30 ? 2 : nil)
+                if withSound {
+                    var sample: CMSampleBuffer?
+                    let status = CMAudioSampleBufferCreateWithPacketDescriptions(
+                        allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil,
+                        refcon: nil, formatDescription: format.formatDescription, sampleCount: 1600,
+                        presentationTimeStamp: CMTime(value: Int64(i), timescale: fps),
+                        packetDescriptions: nil, sampleBufferOut: &sample)
+                    guard status == noErr, let sample,
+                          CMSampleBufferSetDataBufferFromAudioBufferList(sample, blockBufferAllocator: nil,
+                            blockBufferMemoryAllocator: nil, flags: 0, bufferList: packet.audioBufferList) == noErr,
+                          CMSampleBufferSetDataReady(sample) == noErr else { throw Failure("Audio sample") }
+                    while !movie.audio.isReadyForMoreMediaData {
+                        if movie.writer.status == .failed { throw Failure("Audio writer") }
+                        try await Task.sleep(for: .milliseconds(5))
+                    }
+                    guard movie.audio.append(sample) else { throw Failure("Audio append") }
+                } else if interrupt && i == 0 { movie.audio.markAsFinished() }
             }
             if interrupt {
                 try "READY".write(to: report, atomically: true, encoding: .utf8)
@@ -368,7 +433,6 @@ enum Smoke {
             try await checkRecent(source)
             // Add a generated tone to exercise audio retiming without using a microphone.
             let audioURL = try Clips.destination().deletingPathExtension().appendingPathExtension("caf")
-            let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
             let samples = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 96000)!
             samples.frameLength = 96000
             for n in 0..<96000 { samples.floatChannelData![0][n] = Float(0.05 * sin(Double(n)*0.05)) }
@@ -428,12 +492,29 @@ enum Smoke {
                 try "PASS endings".write(to: report, atomically: true, encoding: .utf8)
                 return
             }
+            if args.contains("-recentSave") { model.action = .save }
             model.info = Take(dual:true, turn: args.contains("-sideways") ? 1 : args.contains("-reverse") ? -1 : 0)
+            if args.contains("-target") { model.info.targetName = "Blue Team" }
             await model.preparePlaybackAudio()
             model.clip = source
             model.state = .edit
             if quick { try "PASS Recent clips".write(to: report, atomically: true, encoding: .utf8); return }
-            var passed = [detail]
+            let trial = Plan(take: Take(dual: true, turn: 1), options: Options(), layout: .stats,
+                             cut: Cut(start: 0, end: 0.5, from: 0.1, to: 0.2, speed: 0.25))
+            var writes = [URL]()
+            let partial = try await trial.saveCopies(soundClip) { file in
+                writes.append(file)
+                if writes.count == 2 { throw Failure("Simulated secondary save failure") }
+            }
+            guard writes.count == 2, partial.missingLandscapeCopy, partial.file == writes[0],
+                  FileManager.default.fileExists(atPath: partial.file.path),
+                  !FileManager.default.fileExists(atPath: writes[1].path),
+                  trial.cut.speed(at: trial.recordedSeconds(at: 0.05)) == 1,
+                  trial.cut.speed(at: trial.recordedSeconds(at: 0.3)) == 0.25,
+                  trial.cut.speed(at: trial.recordedSeconds(at: 0.6)) == 1 else {
+                throw Failure("Secondary save isolation or speed range")
+            }
+            var passed = [detail, "secondary failure, clip appearance, expiry protection, speed range"]
             let cases: [(Layout, Int)] = [(.stats, 0), (.stats, 1), (.stats, -1), (.clean, 0), (.clean, 1), (.clean, -1), (.bubble, 0), (.reaction, 0),
                 (.original, 1), (.original, -1), (.reaction, 1), (.reaction, -1), (.bubble, 1), (.bubble, -1)]
             for (index, entry) in (cases + [(.clean, 0), (.clean, 1), (.clean, -1)]).enumerated() {
@@ -492,8 +573,8 @@ enum Smoke {
                 let inset: CGFloat = 90
                 let targetY: CGFloat = mode.usesStats ? 184 : 32
                 let targetX: CGFloat = mode.usesStats ? 90 : 32
-                guard hasText(CGRect(x: inset + 10, y: inset, width: 330, height: 56)) == options.showTimestamp,
-                      hasText(CGRect(x: targetX + 10, y: h - targetY - 56, width: 280, height: 56)) == (turn != 1)
+                guard hasText(CGRect(x: inset + 10, y: inset, width: 330, height: 56)) == (mode != .original && options.showTimestamp),
+                      hasText(CGRect(x: targetX + 10, y: h - targetY - 56, width: 280, height: 56)) == (mode != .original && turn != 1)
                 else { throw Failure("Date or target mismatch in \(mode) at \(turn)") }
                 if mode.usesStats {
                     guard hasText(CGRect(x: w - 430, y: h - 170, width: 330, height: 80)) == options.timer,

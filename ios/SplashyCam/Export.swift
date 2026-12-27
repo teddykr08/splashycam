@@ -11,6 +11,13 @@ struct Take: Codable {
     var targetName: String?
     var scope: ScopeRecording?
     var frontEnd: Double?
+    var appearance: Options?
+    var stopNotice: String?
+
+    var initialLayout: Layout {
+        guard dual, frontEnd != 0 else { return .stats }
+        return scope == nil && appearance?.face == .split ? .reaction : .bubble
+    }
 
     var videoOrientation: CGImagePropertyOrientation {
         turn == 0 ? .up : (turn > 0 ? .left : .right)
@@ -36,11 +43,14 @@ enum Layout: String, CaseIterable {
     var fullFramePreview: Bool { self == .stats || self == .clean }
 }
 
-struct Cut {
+struct Cut: Equatable {
     var start: Double = 0, end: Double = 0
     var from: Double = 0, to: Double = 0
     var speed: Double = 1
     var duration: Double { end - start + max(0, to - from) * (1 / speed - 1) }
+    func speed(at recordedTime: Double) -> Double {
+        recordedTime >= from && recordedTime < to ? speed : 1
+    }
     func range(_ a: Double, _ b: Double) -> CMTimeRange {
         CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 60000),
                     end: CMTime(seconds: b, preferredTimescale: 60000))
@@ -259,7 +269,7 @@ struct Plan {
     }
 
     func targetBadge() -> CIImage? {
-        guard let name = take.targetName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        guard !original, let name = take.targetName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
         let origin = layout.usesStats && !original ? CGPoint(x: 90, y: 184) : CGPoint(x: 32, y: 32)
         return badge("TARGET: " + name, at: origin, maxWidth: 700)
     }
@@ -369,28 +379,50 @@ struct Plan {
         }
     }
 
-    func save(_ url: URL) async throws -> URL {
+    struct SavedClip {
+        let file: URL
+        let missingLandscapeCopy: Bool
+    }
+
+    enum SaveError: Error { case photosDenied }
+
+    private static func addToPhotos(_ file: URL) async throws {
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: file, options: nil)
+        }
+    }
+
+    // A completed primary save must never be retried because the optional copy failed.
+    func save(_ url: URL) async throws -> SavedClip {
         guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else {
-            throw Failure("Allow adding to Photos in Settings, then retry.")
+            throw SaveError.photosDenied
+        }
+        return try await saveCopies(url, add: Self.addToPhotos)
+    }
+
+    func saveCopies(_ url: URL, add: (URL) async throws -> Void) async throws -> SavedClip {
+        if let bytes = RecentClips.availableBytes(), bytes < 150_000_000 {
+            throw Failure("Free up space on your iPhone, then try saving again.")
         }
         let result = try await export(url)
-        var plain: URL?
         do {
-            if take.turn != 0 {
-                var clean = self
-                clean.original = true
-                plain = try await clean.export(url)
-            }
-            let files = [result,plain].compactMap { $0 }
-            try await PHPhotoLibrary.shared().performChanges {
-                for file in files { PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: file, options: nil) }
-            }
-            if let plain { try? FileManager.default.removeItem(at:plain) }
-            return result
+            try await add(result)
         } catch {
-            for file in [result,plain].compactMap({ $0 }) { try? FileManager.default.removeItem(at: file) }
+            try? FileManager.default.removeItem(at: result)
             throw error
         }
+        if take.turn != 0 {
+            do {
+                var plain = self
+                plain.original = true
+                let copy = try await plain.export(url)
+                defer { try? FileManager.default.removeItem(at: copy) }
+                try await add(copy)
+            } catch {
+                return SavedClip(file: result, missingLandscapeCopy: true)
+            }
+        }
+        return SavedClip(file: result, missingLandscapeCopy: false)
     }
 }
 
@@ -398,6 +430,8 @@ final class FrameRecipe: NSObject, AVVideoCompositionInstructionProtocol, @unche
     let plan: Plan
     let overlay: CIImage?
     let rearOverlay: CIImage?
+    let normalOverlay: CIImage?
+    let normalRearOverlay: CIImage?
     let target: CIImage?
     let timeRange: CMTimeRange
     let enablePostProcessing = false
@@ -423,6 +457,20 @@ final class FrameRecipe: NSObject, AVVideoCompositionInstructionProtocol, @unche
             rear.take.dual = false
             rearOverlay = rear.graphics()
         } else { rearOverlay = nil }
+        // Build the two speed labels once, even when the front feed cuts out mid-clip.
+        if trackID == 1 && plan.layout.usesStats && plan.cut.speed != 1 && plan.options.shows(.speed) {
+            var normal = plan
+            normal.cut.speed = 1
+            normalOverlay = normal.graphics()
+            if rearOverlay != nil {
+                normal.take.dual = false
+                if !plan.layout.split { normal.layout = .stats }
+                normalRearOverlay = normal.graphics()
+            } else { normalRearOverlay = nil }
+        } else {
+            normalOverlay = nil
+            normalRearOverlay = nil
+        }
         target = plan.targetBadge()
         timeRange = CMTimeRange(start: start, duration: duration)
         requiredSourceTrackIDs = [NSNumber(value:trackID)]
@@ -452,7 +500,7 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             if timer?.tick != tick { timer = (tick, plan.timerPatch(elapsed: elapsed)) }
             if let timer { result = timer.image.composited(over: result) }
         }
-        if plan.options.showTimestamp {
+        if !plan.original && plan.options.showTimestamp {
             let minute = Int((plan.take.date.timeIntervalSince1970 + elapsed) / 60)
             if clock?.minute != minute { clock = (minute, plan.timestamp(elapsed: elapsed, endingFrame: recipe.trackID == 3)) }
             if let clock { result = clock.image.composited(over: result) }
@@ -560,7 +608,13 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
                         kCIInputMaskImageKey:mask,kCIInputBackgroundImageKey:result.cropped(to:circle)])
                     result = bubble.composited(over:result)
                 }
-                if let overlay = rearOnly ? recipe.rearOverlay : recipe.overlay { result = overlay.composited(over: result) }
+                let seconds = plan.recordedSeconds(at: request.compositionTime.seconds)
+                let normal = plan.cut.speed(at: seconds) == 1
+                let regular = rearOnly ? recipe.rearOverlay : recipe.overlay
+                let normalSpeed = rearOnly ? recipe.normalRearOverlay : recipe.normalOverlay
+                if let overlay = normal ? (normalSpeed ?? regular) : regular {
+                    result = overlay.composited(over: result)
+                }
                 if let target = recipe.target { result = target.composited(over: result) }
                 result = timedHUD(recipe, at: request.compositionTime.seconds, over: result)
                 context.render(result, to: out)

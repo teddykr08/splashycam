@@ -166,7 +166,7 @@ struct Mods: View {
                 note(turn == 0 ? "Side mount · Hold sideways for top." : "Top mount · Hold upright for side.")
                     .padding(.vertical, 12)
             } else {
-                note("Full screen without a crosshair or zero.").padding(.top, 10)
+                note("Film full screen without a crosshair.").padding(.top, 10)
                 Link("Get the mount", destination: URL(string: "https://shop.splashycam.shop/products/splashy-cam")!)
                     .font(.brandDetail).underline().frame(minHeight: 44)
             }
@@ -259,34 +259,41 @@ struct Mods: View {
             rule
             VStack(alignment: .leading, spacing: 6) {
                 let custom = options.sights?[model.sightKey] != nil
-                Text(custom ? "Custom zero" : "Auto zero · estimated")
+                Text(custom ? "Custom aim" : "Automatic aim")
                 if let camera = model.camera {
                     let orientation = turn == 0 ? "Side" : turn > 0 ? "Top · Camera left" : "Top · Camera right"
                     let lens = camera.lens == "ultra" ? "Ultrawide" : camera.lens == "tele" ? "Telephoto" : "Main"
                     note("\(orientation) · \(lens) camera")
                 } else {
-                    note("Zeroing is available when the camera is running.")
+                    note("Start the camera to adjust your aim.")
                 }
                 HStack(spacing: 14) {
-                    Button("Re-zero") {
-                        model.sightMessage = ""
-                        model.zeroing = true
+                    Button("Adjust aim") {
+                        model.beginCalibration()
                         done()
                     }.buttonStyle(SplashButton(fill: .sky, compact: true))
                     .accessibilityHint("Lets you tap where the water hit.")
-                    Button("Reset zero") {
-                        options.sights?.removeValue(forKey: model.sightKey)
+                    Button("Reset aim") {
+                        options.setAim(nil, for: model.sightKey)
                         model.refreshSight(options)
                     }.buttonStyle(SplashButton(fill: .cream, compact: true))
                         .disabled(!custom)
                 }.disabled(model.camera == nil)
+                if model.camera != nil && options.previousAims?[model.sightKey] != nil {
+                    Button {
+                        options.undoAim(for: model.sightKey)
+                        model.refreshSight(options)
+                    } label: {
+                        Label("Undo last aim change", systemImage: "arrow.uturn.backward")
+                    }.frame(minHeight: 44)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
         }
     }
 
     @ViewBuilder private var displaySettings: some View {
-        group("Every export") {
-            setting("Date and time", "calendar", $options.showTimestamp, "Show recording time, including on Clean.")
+        group("Edited videos") {
+            setting("Date and time", "calendar", $options.showTimestamp, "Show recording time, including on No stats, except the plain copy.")
             rule
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
@@ -379,13 +386,14 @@ struct Mods: View {
 
 struct RecentList: View {
     @ObservedObject var model: CameraModel
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var deleting: RecentClip?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    Text("Originals stay on this iPhone for 48 hours, even after you trim, save or delete in review. Save to Photos to keep a copy.")
+                    Text("Originals stay on this iPhone for 48 hours, even after you trim, save or leave review. An open clip stays available until you leave review. Save to Photos to keep a copy.")
                         .font(.body)
                     if model.lowStorage {
                         Label("Low storage. Free up space before recording or saving.", systemImage: "exclamationmark.triangle")
@@ -398,7 +406,8 @@ struct RecentList: View {
                     ForEach(model.recent) { item in
                         VStack(alignment: .leading, spacing: 10) {
                             RecentSummary(item: item)
-                            HStack {
+                            let actions = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+                            actions {
                                 Button("Play") { model.reopen(item, action: .play) }
                                 Button("Re-edit") { model.reopen(item, action: .edit) }
                                 Button("Save") { model.reopen(item, action: .save) }
@@ -444,6 +453,9 @@ private struct RecentSummary: View {
                 Text(StatsTime.stamp(item.take.date)).font(.headline)
                 Text((item.take.dual ? "Both cameras" : "Rear camera") + length).font(.subheadline)
                 Text("Expires \(StatsTime.stamp(item.expires))").font(.footnote)
+                if let notice = item.take.stopNotice {
+                    Text(notice).font(.footnote).foregroundStyle(Color.warning)
+                }
             }
         }
         .task {

@@ -43,6 +43,9 @@ final class Movie {
     var failed = false
 
     private var take: Take
+    private let metadataQueue = DispatchQueue(label: "cam.metadata", qos: .utility)
+    private var lastCheckpoint = -Double.infinity
+    private var dirty = false
     private var firstTime = CMTime.zero
     private let temporary: Bool
     init(width: Int, take: Take, temporary: Bool = false) throws {
@@ -93,6 +96,7 @@ final class Movie {
         guard video.isReadyForMoreMediaData else { return nil }
         if !started { firstTime = time; writer.startSession(atSourceTime: time); started = true }
         if let zoom, zoom != (take.scope?.changes.last?.factor ?? take.scope?.zoom) {
+            dirty = true
             take.scope?.changes.append(.init(time: (time - firstTime).seconds, factor: zoom))
         }
         var buffer: CVPixelBuffer?
@@ -102,29 +106,44 @@ final class Movie {
         var frame = fill(rear, bounds)
         if dual {
             let rect = bounds.offsetBy(dx: bounds.width, dy: 0)
-            if face == nil && take.frontEnd == nil { take.frontEnd = (time - firstTime).seconds }
+            if face == nil && take.frontEnd == nil {
+                take.frontEnd = (time - firstTime).seconds
+                dirty = true
+                lastCheckpoint = -Double.infinity
+            }
             let second = face.map { fill($0, rect) } ?? CIImage(color: .black).cropped(to: rect)
             frame = second.composited(over: frame)
+        }
+        // Keep recovery metadata close to the last complete movie fragment.
+        let elapsed = (time - firstTime).seconds
+        if dirty && !temporary && elapsed - lastCheckpoint >= 1 {
+            lastCheckpoint = elapsed
+            dirty = false
+            metadataQueue.async { [take, url] in try? Self.writeMetadata(take, at: url) }
         }
         context.render(frame, to: buffer)
         if !adaptor.append(buffer, withPresentationTime: time) { failed = true }
         return buffer
     }
 
-    func finish(_ completion: @escaping (Result<URL, Error>) -> Void) {
+    private static func writeMetadata(_ take: Take, at url: URL) throws {
+        let metadata = url.deletingLastPathComponent().appendingPathComponent("take.json")
+        try JSONEncoder().encode(take).write(to: metadata, options: .atomic)
+    }
+
+    func finish(notice: String? = nil, _ completion: @escaping (Result<URL, Error>) -> Void) {
         guard started, writer.status == .writing else {
             if writer.status == .writing { writer.cancelWriting() }
             completion(.failure(writer.error ?? Failure("No usable video. Try a longer clip or turn off the front camera.")))
             return
         }
+        take.stopNotice = notice
         video.markAsFinished()
         audio.markAsFinished()
         writer.finishWriting { [self] in
             if writer.status == .completed { completion(Result {
                 if temporary { return url }
-                if take.scope != nil {
-                    try JSONEncoder().encode(take).write(to: url.deletingLastPathComponent().appendingPathComponent("take.json"), options: .atomic)
-                }
+                try metadataQueue.sync { try Self.writeMetadata(take, at: url) }
                 return try RecentClips.shared.commit(url)
             }) }
             else { completion(.failure(writer.error ?? Failure("Recording failed."))) }

@@ -91,7 +91,7 @@ final class Capture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSamp
     private var selfies: [(time: CMTime, image: CIImage)] = []
     private var movie: Movie?
     private var interrupted: (() -> Void)?
-    private var width = 720
+    private(set) var width = 720
     var ultra: Bool { rear.deviceType == .builtInUltraWideCamera }
     static let mainType = AVCaptureDevice.DeviceType.builtInWideAngleCamera
     static let ultraType = AVCaptureDevice.DeviceType.builtInUltraWideCamera
@@ -333,7 +333,7 @@ final class Capture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSamp
     }
 
     func monitorFront(on hardware: DispatchQueue, paused: @escaping @Sendable () -> Void) {
-        guard scope, frontFeed != nil else { return }
+        guard frontFeed != nil else { return }
         frames.async { [self] in
             disableFront = { [weak self] in
                 paused()
@@ -389,13 +389,13 @@ final class Capture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSamp
         }
     }
 
-    func stop(_ done: @escaping (Result<URL, Error>) -> Void) {
+    func stop(notice: String? = nil, _ done: @escaping (Result<URL, Error>) -> Void) {
         frames.async { [self] in
             guard let current = movie else { done(.failure(Failure("No active recording."))); return }
             movie = nil
             interrupted = nil
             selfies.removeAll()
-            current.finish(done)
+            current.finish(notice: notice, done)
         }
     }
 
@@ -459,7 +459,13 @@ final class Capture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSamp
             if movie.append(source, face: frontStopped ? nil : nearest?.image, time: time, context: context, zoom: framing?.zoom) != nil {
                 lastWritten = time
             }
-        } else if let recorded = movie.append(image, face: selfies.last?.image, time: sampleBuffer.presentationTimeStamp, context: context) {
+        } else {
+            if movie.dual && !frontStopped {
+                let skew = selfies.last.map { abs((time - $0.time).seconds) } ?? .infinity
+                if skew > 0.15 { dropFront() }
+            }
+            guard let recorded = movie.append(image, face: frontStopped ? nil : selfies.last?.image,
+                                              time: time, context: context) else { return }
             // Reuse the HD render for display instead of sampling UHD twice.
             image = CIImage(cvPixelBuffer: recorded).cropped(to: movie.bounds)
         }
