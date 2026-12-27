@@ -42,11 +42,11 @@ Scroll to the bottom of **Mods** for **Privacy Policy** and **Contact Support**.
 
 In **Mods → Display → Edited videos**, **Date and time** starts on. Turn it off for new edited clips. The plain landscape copy always omits labels. The timestamp follows the recorded time through trims and slow motion.
 
-Enter a **Target name** before recording to add a label such as **TARGET: Blue Team**. Clear it to omit the label from future recordings. The setting stays on this phone and is excluded from iCloud Backup. Each take remembers its own name for re-editing. Anyone who sees the exported video can see the label unless you hide it. In **Edit → Layout**, hide the target or timestamp before saving or sharing. These choices affect the current edit only. **Recent clips → Save** immediately starts an export with the original settings. Use Re-edit first to change them.
+Enter a **Target name** before recording to add a label such as **TARGET: Blue Team**. Clear it to omit the label from future recordings. The setting stays on this phone and is excluded from iCloud Backup. Each take remembers its own name for re-editing. Anyone who sees the exported video can see the label unless you hide it. In **Edit → Layout**, use **Crosshair in clip** to show or hide the crosshair. Handheld starts with it off. Scope follows your saved choice. Use **… → Date and time** to change the timestamp or the target switch to hide a name before saving or sharing. These choices affect the current edit only. **Recent clips → Save** immediately starts an export with the original settings. Use Re-edit first to change them.
 
 The **Camera clock** controls the handheld live view only. Scope readouts stay visible. Stats, Reaction and Bubble share the REC indicator, timer, zoom, corners, speed, filter name and orientation settings. Edited exports can include a timestamp at the lower left. The shutter and zoom controls stay off the exported video. Zoom shows the starting magnification. The timer follows the original footage through trims and slow motion.
 
-Choose **Mods → Aim → Edit crosshair** to change the crosshair. The crosshair switch applies only to saved Scope clips. Scope always displays a live crosshair. To align the sight, open **Aim → Adjust aim** and follow the prompt.
+Choose **Mods → Aim → Edit crosshair** to change the crosshair. The Mods crosshair switch sets the default for Scope clips. Scope always displays a live crosshair. To align the sight, open **Aim → Adjust aim** and follow the prompt.
 
 ## Test the updated app
 

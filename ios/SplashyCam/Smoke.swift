@@ -492,6 +492,26 @@ enum Smoke {
                 try "PASS endings".write(to: report, atomically: true, encoding: .utf8)
                 return
             }
+            if args.contains("-checkCrosshair") {
+                var appearance = Options()
+                appearance.ink.dot = true
+                appearance.ink.rgb = 0xFF00FF
+                for enabled in [false, true] {
+                    let plan = Plan(take: Take(dual: true), options: appearance, layout: .bubble,
+                                    cut: Cut(end: 0.3), handheldCrosshair: enabled)
+                    let out = try await plan.export(soundClip)
+                    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: out))
+                    let frame = try await generator.image(at: .zero).image
+                    var pixel = [UInt8](repeating: 0, count: 4)
+                    context.render(CIImage(cgImage: frame), toBitmap: &pixel, rowBytes: 4,
+                                   bounds: CGRect(x: 540, y: 960, width: 1, height: 1),
+                                   format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                    guard (pixel[0] > 150 && pixel[2] > 150) == enabled,
+                          plan.options.showTimestamp else { throw Failure("Handheld crosshair") }
+                }
+                try "PASS crosshair".write(to: report, atomically: true, encoding: .utf8)
+                return
+            }
             if args.contains("-recentSave") { model.action = .save }
             model.info = Take(dual:true, turn: args.contains("-sideways") ? 1 : args.contains("-reverse") ? -1 : 0)
             if args.contains("-target") { model.info.targetName = "Blue Team" }

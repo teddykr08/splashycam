@@ -84,7 +84,8 @@ struct Review: View {
         var editedTake = take
         if !showTarget { editedTake.targetName = nil }
         return Plan(take: editedTake, options: options, layout: layout, cut: cut, wideOverride: wideOverride,
-             full: full, ending: includeEnding ? ending : nil, bubbleLeft: bubbleLeft, fillOverride: fillOverride)
+             full: full, ending: includeEnding ? ending : nil, bubbleLeft: bubbleLeft, fillOverride: fillOverride,
+             handheldCrosshair: take.scope == nil && options.decoration)
     }
 
     private func followPhone() {
@@ -301,8 +302,6 @@ struct Review: View {
                                 .tint(.sky).onChange(of: includeEnding) { _, _ in refresh() }
                         }
                         layouts
-                        Toggle("Date and time", isOn: $options.showTimestamp)
-                            .onChange(of: options.showTimestamp) { _, _ in refresh() }
                         if let name = take.targetName, !name.isEmpty {
                             Toggle("Target name · \(name)", isOn: $showTarget)
                                 .onChange(of: showTarget) { _, _ in refresh() }
@@ -438,13 +437,24 @@ struct Review: View {
                     }
                 }.frame(height: 32)
             }
-            if take.scope != nil {
-                HStack {
-                    Toggle("crosshair in the clip",isOn:$options.decoration).font(.brandLabel).tint(.sky)
-                        .onChange(of:options.decoration) { _,_ in refresh() }
-                    Button("edit") { pause(); editInk = true }.buttonStyle(SplashButton(fill: .cream, compact: true))
+            let row = typeSize >= .xxLarge ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 8))
+            row {
+                Toggle("Crosshair in clip", isOn: $options.decoration)
+                    .tint(.sky).onChange(of: options.decoration) { _, _ in refresh() }
+                HStack(spacing: 0) {
+                    if take.scope != nil {
+                        Button { pause(); editInk = true } label: {
+                            Image(systemName: "paintbrush").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Edit crosshair")
+                    }
+                    Menu {
+                        Toggle("Date and time", isOn: $options.showTimestamp)
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+                    }.accessibilityLabel("More clip options")
                 }
             }
+            .onChange(of: options.showTimestamp) { _, _ in refresh() }
         }
     }
     var trim: some View {
@@ -555,10 +565,13 @@ struct Review: View {
                     duration = length
                     cut = Cut(start:0,end:length,from:length*0.375,to:length*0.625)
                     layout = take.initialLayout
+                    // Handheld starts clean even when the user enables crosshairs for Scope.
+                    if take.scope == nil { options.decoration = false }
                     baseline = edits
                     editing = action == .edit
                     #if DEBUG && targetEnvironment(simulator)
                     if CommandLine.arguments.contains("-saveAs") { editing = true; showingLayout = true }
+                    if CommandLine.arguments.contains("-crosshair") { options.decoration = true }
                     if CommandLine.arguments.contains("-cleanPreview") { layout = .clean }
                     #endif
                 }

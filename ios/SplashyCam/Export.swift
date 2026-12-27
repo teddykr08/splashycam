@@ -70,6 +70,7 @@ struct Plan {
     var scoped: Bool { take.scope != nil && !original && !full }
     var wide: Bool { original ? take.turn != 0 : wideOverride ?? (take.scope == nil && take.turn != 0) }
     var fillOverride: Bool?
+    var handheldCrosshair = false
     var fillsRear: Bool { scoped || original || (fillOverride ?? (wide != (take.turn != 0))) }
     var hasFace: Bool { take.dual && cut.start < (take.frontEnd ?? .infinity) }
     var size: CGSize { wide ? CGSize(width: 1920, height: 1080) : CGSize(width: 1080, height: 1920) }
@@ -311,7 +312,7 @@ struct Plan {
                     withAttributes: [.font: UIFont.monospacedSystemFont(ofSize: 28, weight: .bold),
                                      .foregroundColor: UIColor(Color.cream)])
             }
-            if take.scope != nil && options.decoration {
+            if options.decoration && (take.scope != nil || handheldCrosshair) {
                 let d = options.ink.size * 10.8
                 let point = aim
                 let panel = rearPanel
