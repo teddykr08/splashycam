@@ -3,7 +3,7 @@ import { boxesLive } from "./flags";
 import {
   buyHref,
   cartPermalink,
-  DEFAULT_BOX_VARIANT,
+  BOX_VARIANT,
   FIRST_DROP_NOTE,
   deliveryOptions,
   isSoldOut,
@@ -18,10 +18,10 @@ import { parseHostCode } from "./variants";
 const ENV = { STORE_OPEN: "true", SHOPIFY_VARIANT_SHIP_TO_ME: "222", SHOPIFY_PRODUCT_HANDLE: "splashy-cam" };
 
 describe("boxes flag", () => {
-  it("on unless BOXES_LIVE is false", () => {
+  it("on unless HIDE_BOXES is true; the old BOXES_LIVE is ignored", () => {
     expect(boxesLive({})).toBe(true);
-    expect(boxesLive({ BOXES_LIVE: " False " })).toBe(false);
-    expect(boxesLive({ BOXES_LIVE: " TRUE " })).toBe(true);
+    expect(boxesLive({ BOXES_LIVE: "false" })).toBe(true);
+    expect(boxesLive({ HIDE_BOXES: " True " })).toBe(false);
   });
 });
 
@@ -60,14 +60,13 @@ describe("store", () => {
     });
   });
 
-  it("boxes live: the School box variant has a default, and never takes a discount code", () => {
+  it("boxes live: the School box variant is fixed, and never takes a discount code", () => {
     const config = readStoreConfig(ENV, true)!;
-    expect(config.variants).toEqual({ alone: "222", box: DEFAULT_BOX_VARIANT });
+    expect(config.variants).toEqual({ alone: "222", box: BOX_VARIANT });
     const url = new URL(cartPermalink(config, "box", 2, "ONT-7KX", "ONTARIO"));
-    expect(url.pathname).toBe(`/cart/${DEFAULT_BOX_VARIANT}:2`);
+    expect(url.pathname).toBe(`/cart/${BOX_VARIANT}:2`);
     expect(url.searchParams.has("discount")).toBe(false);
     expect(url.searchParams.get("attributes[host]")).toBe("ONT-7KX");
-    expect(readStoreConfig({ ...ENV, SHOPIFY_VARIANT_SCHOOL_BOX: "111" }, true)?.variants).toEqual({ alone: "222", box: "111" });
   });
 
   it("cart permalink: Ship to me variant, quantity, host attribute", () => {

@@ -9,8 +9,7 @@
  *   SHOPIFY_VARIANT_SHIP_TO_ME=<id>   numeric variant id of "Ship to me" (required)
  *   SHOPIFY_PRODUCT_HANDLE=<handle>   product handle, for the sold-out check
  *   SHOPIFY_STORE_DOMAIN=<domain>     optional, default nki1un-ai.myshopify.com
- *   BOXES_LIVE=false                  hides every School box (flags.ts)
- *   SHOPIFY_VARIANT_SCHOOL_BOX=<id>   optional, default DEFAULT_BOX_VARIANT
+ *   HIDE_BOXES=true                   hides every School box (flags.ts)
  */
 import { boxTakingOrders, UNIT_PRICE_CENTS, type Delivery } from "./rules";
 import { HOST_ATTRIBUTE } from "./variants";
@@ -24,7 +23,7 @@ export const DEFAULT_STORE_DOMAIN = "nki1un-ai.myshopify.com";
  * The $14.99 "School box" variant. Its own unlisted Shopify product (no shipping
  * address asked), so rep codes and SCOPE10 can't stack on the box price.
  */
-export const DEFAULT_BOX_VARIANT = "69938553684197";
+export const BOX_VARIANT = "69938553684197";
 
 export interface HostForLink {
   code: string;
@@ -66,20 +65,15 @@ const isId = (s: string) => /^\d+$/.test(s);
 export function readStoreConfig(env: Record<string, string | undefined>, boxesLive: boolean): StoreConfig | null {
   if (env.STORE_OPEN?.trim().toLowerCase() !== "true") return null;
   const alone = env.SHOPIFY_VARIANT_SHIP_TO_ME?.trim() ?? "";
-  const box = env.SHOPIFY_VARIANT_SCHOOL_BOX?.trim() || DEFAULT_BOX_VARIANT;
   if (!isId(alone)) {
     console.error("[store] STORE_OPEN is on but SHOPIFY_VARIANT_SHIP_TO_ME isn't a numeric variant id");
-    return null;
-  }
-  if (boxesLive && !isId(box)) {
-    console.error("[store] BOXES_LIVE is on but SHOPIFY_VARIANT_SCHOOL_BOX isn't a numeric variant id");
     return null;
   }
   const domain = env.SHOPIFY_STORE_DOMAIN?.trim() || DEFAULT_STORE_DOMAIN;
   const handle = env.SHOPIFY_PRODUCT_HANDLE?.trim() ?? "";
   return {
     domain,
-    variants: boxesLive ? { alone, box } : { alone },
+    variants: boxesLive ? { alone, box: BOX_VARIANT } : { alone },
     productHandle: /^[a-z0-9-]+$/.test(handle) ? handle : null,
   };
 }

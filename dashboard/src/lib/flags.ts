@@ -5,10 +5,11 @@
 
 /**
  * School boxes. On since 2026-12-28, but a box still only shows for a rep whose
- * box is turned on in /admin. BOXES_LIVE=false hides every box.
+ * box is turned on in /admin. HIDE_BOXES=true hides every box. (The old BOXES_LIVE
+ * setting from before launch is ignored.)
  */
 export function boxesLive(env: Record<string, string | undefined> = process.env): boolean {
-  return env.BOXES_LIVE?.trim().toLowerCase() !== "false";
+  return env.HIDE_BOXES?.trim().toLowerCase() !== "true";
 }
 
 /**
