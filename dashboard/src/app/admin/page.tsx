@@ -240,7 +240,7 @@ function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
                 <InlineEdit key={`code-${r.discount_code}`} action={setCode.bind(null, r.id)} name="code" value={r.discount_code} label="Code" />
                 {codesLive && r.discount_code && !r.shopify_discount_id && (
                   <form action={codeIsInShopify.bind(null, r.id)}>
-                    <span className="sc-admin__small sc-error">not in Shopify, so it takes nothing off yet</span>{" "}
+                    <span className="sc-admin__small sc-error">works on our site, but not typed at Shopify checkout yet</span>{" "}
                     <button className="sc-admin__link" type="submit">
                       i made it in Shopify
                     </button>

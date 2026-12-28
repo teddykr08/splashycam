@@ -38,7 +38,7 @@ export function RepSignup() {
           style={{ textTransform: "uppercase" }}
         />
       </Field>
-      <p className="sc-hint">Your people type it at checkout. It&apos;s also your link: splashycam.shop/yourcode.</p>
+      <p className="sc-hint">It&apos;s also your link: splashycam.shop/yourcode. Your people can use either one.</p>
       <Field id="instagram" label="Instagram username (optional)" error={errors.instagram}>
         <input {...inputProps("instagram", errors, values)} placeholder="@yourhandle" autoCapitalize="off" autoComplete="off" spellCheck={false} />
       </Field>

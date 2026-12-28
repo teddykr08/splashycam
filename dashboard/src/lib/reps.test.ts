@@ -34,6 +34,7 @@ describe("slugs and codes", () => {
   it("codes are uppercased", () => {
     expect(parseRepCode(" ontario ")).toBe("ONTARIO");
     expect(parseRepCode("bad code")).toBeNull();
+    expect(parseRepCode("splashrep")).toBeNull(); // the site's own shared code
   });
   it("the slug is the code in lowercase", () => {
     expect(slugForCode("ONTARIO")).toBe("ontario");

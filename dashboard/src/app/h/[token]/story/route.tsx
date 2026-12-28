@@ -8,7 +8,10 @@ import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import type { NextRequest } from "next/server";
 import { HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
+import { boxesLive } from "@/lib/flags";
 import { findHostByToken } from "@/lib/host-data";
+import { boxTakingOrders, UNIT_PRICE_CENTS } from "@/lib/rules";
+import { priceText } from "@/lib/store";
 
 const SKY = "#3bb4f2";
 const ORANGE = "#ff8a1e";
@@ -21,6 +24,8 @@ export async function GET(_req: NextRequest, { params }: RouteContext<"/h/[token
   if (!host?.discount_code) return new Response("Not found", { status: 404 });
   const code = host.discount_code;
   const link = `splashycam.shop/${host.slug ?? ""}`;
+
+  const box = boxesLive() && boxTakingOrders(host, new Date());
 
   const [font, logo] = await Promise.all([
     readFile(join(process.cwd(), "assets/fredoka-700.woff")),
@@ -50,7 +55,7 @@ export async function GET(_req: NextRequest, { params }: RouteContext<"/h/[token
         <img src={`data:image/png;base64,${logo}`} width={460} height={460} alt="" />
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", fontSize: 100, lineHeight: 1.1 }}>
           <span>use my code</span>
-          <span>for {HOST_CODE_OFF_PERCENT}% off</span>
+          <span>{box ? `& get it for ${priceText(UNIT_PRICE_CENTS.box)}` : `for ${HOST_CODE_OFF_PERCENT}% off`}</span>
         </div>
         <div
           style={{

@@ -7,7 +7,7 @@
  */
 import { randomInt } from "node:crypto";
 import { makeHostCode } from "./admin-view";
-import { DISCOUNT_CODE, GAME_CODE } from "./attribution";
+import { DISCOUNT_CODE, GAME_CODE, REP_FALLBACK_CODE } from "./attribution";
 import { HOST_CUT_CENTS, payoutWeekStart, type Shipping } from "./rules";
 import type { Db } from "./supabase/admin";
 
@@ -28,7 +28,7 @@ export function parseSlug(raw: unknown): string | null {
 /** " ontario2 " → "ONTARIO2"; null if Shopify wouldn't take it as a code here. */
 export function parseRepCode(raw: unknown): string | null {
   const s = String(raw ?? "").trim().toUpperCase();
-  return s !== GAME_CODE && DISCOUNT_CODE.test(s) ? s : null;
+  return s !== GAME_CODE && s !== REP_FALLBACK_CODE && DISCOUNT_CODE.test(s) ? s : null;
 }
 
 export const repLink = (slug: string) => `${SITE}/${slug}`;

@@ -133,9 +133,8 @@ export function priceText(cents: number): string {
  * priced shows while STORE_OPEN is off. The box line only shows while boxes are live.
  */
 export function priceLines(): Record<Delivery, string> {
-  const saving = UNIT_PRICE_CENTS.alone - UNIT_PRICE_CENTS.box;
   return {
-    box: `${priceText(UNIT_PRICE_CENTS.box)} · save ${priceText(saving)}`,
+    box: `${priceText(UNIT_PRICE_CENTS.box)} · normally ${priceText(UNIT_PRICE_CENTS.alone)}`,
     alone: `${priceText(UNIT_PRICE_CENTS.alone)} · free shipping`,
   };
 }

@@ -3,7 +3,7 @@
  * Shopify can deliver the same webhook more than once.
  */
 import { randomInt } from "node:crypto";
-import { attributeOrder } from "./attribution";
+import { attributeOrder, REP_FALLBACK_CODE } from "./attribution";
 import { boxesLive } from "./flags";
 import { BOX_FULL_AT, classifyOrder, generatePickupCode, hostCutCents, orderPriceCents } from "./rules";
 import type { ParsedOrder } from "./shopify";
@@ -55,7 +55,7 @@ export async function recordOrder(db: Db, parsed: ParsedOrder): Promise<RecordRe
       hostsById.set(match.id, match);
     }
     // A discount that isn't a host code: worth a look (price will be off too).
-    if (parsed.discountCodes.some((c) => !coded.data?.some((h) => h.discount_code === c))) flags.push("other_discount");
+    if (parsed.discountCodes.some((c) => c !== REP_FALLBACK_CODE && !coded.data?.some((h) => h.discount_code === c))) flags.push("other_discount");
   }
   const attribution = attributeOrder(linkHostId, codeHostId);
   if (attribution.flag) flags.push(attribution.flag);

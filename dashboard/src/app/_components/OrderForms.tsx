@@ -23,7 +23,7 @@ export interface Visit {
   discountCode: string | null;
 }
 
-const HINTS: Record<Delivery, string> = { box: "pick it up at school", alone: "mailed to you" };
+const HINTS: Record<Delivery, string> = { box: "pick it up from your host", alone: "mailed to you" };
 
 const closeDay = (iso: string) =>
   new Intl.DateTimeFormat("en-US", { timeZone: SHOP_TIME_ZONE, weekday: "short", month: "short", day: "numeric" }).format(new Date(iso));
@@ -37,6 +37,7 @@ function DeliveryChoice({
   picked,
   error,
   prices,
+  school,
   boxCloses,
   onPick,
 }: {
@@ -45,6 +46,7 @@ function DeliveryChoice({
   error?: string;
   /** The buy form tracks the pick for its total. */
   onPick?: (d: Delivery) => void;
+  school?: string | null;
   boxCloses?: string | null;
   /** Only passed once the store is open. */
   prices?: Record<Delivery, string>;
@@ -66,7 +68,7 @@ function DeliveryChoice({
           <label key={d} className="sc-delivery__option">
             <input type="radio" name="delivery" value={d} defaultChecked={picked === d} onChange={() => onPick?.(d)} required />
             <span>
-              <strong>{VARIANT_TITLES[d]}</strong>
+              <strong>{d === "box" && prices && school ? `School box · ${school}` : VARIANT_TITLES[d]}</strong>
               <small>{d === "box" && boxCloses ? `${HINTS[d]} · order by ${closeDay(boxCloses)}` : HINTS[d]}</small>
               {prices && <span className="sc-delivery__price">{prices[d]}</span>}
             </span>
@@ -146,7 +148,7 @@ const checkoutInitial: CheckoutState = { status: "idle" };
 export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: Record<Delivery, string>; won?: boolean }) {
   const [state, action, pending] = useActionState(startCheckout, checkoutInitial);
   const [qty, setQty] = useState(1);
-  const [picked, setPicked] = useState<Delivery | undefined>(visit.options.length === 1 ? visit.options[0] : undefined);
+  const [picked, setPicked] = useState<Delivery>(visit.options[0]);
   // The rep's code takes 12.5% off each Ship to me unit at checkout; show the same total here,
   // with the full price crossed out next to it.
   // Winning the scope game takes 10% off instead, when there's no rep code.
@@ -155,10 +157,10 @@ export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: 
     : won
       ? { name: GAME_CODE, percent: GAME_CODE_OFF_PERCENT, cents: GAME_CODE_OFF_CENTS }
       : null;
-  const off = code && (picked ?? "alone") === "alone" ? code.cents : 0;
-  const unit = UNIT_PRICE_CENTS[picked ?? "alone"] - off;
+  const off = code && picked === "alone" ? code.cents : 0;
+  const unit = UNIT_PRICE_CENTS[picked] - off;
   const total = priceText(unit * qty);
-  const fullTotal = priceText(UNIT_PRICE_CENTS[picked ?? "alone"] * qty);
+  const fullTotal = priceText(UNIT_PRICE_CENTS[picked] * qty);
   const saved = priceText(off * qty);
   const clamp = (n: number) => Math.min(MAX_QUANTITY, Math.max(1, Math.round(n) || 1));
 
@@ -166,9 +168,14 @@ export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: 
     <form action={action} className="sc-card sc-order-form sc-buyform">
       {visit.hostCode && <input type="hidden" name="host" value={visit.hostCode} />}
       {won && <input type="hidden" name="game" value="1" />}
-      <DeliveryChoice options={visit.options} prices={prices} boxCloses={visit.boxCloses} onPick={setPicked} />
+      <DeliveryChoice
+        options={visit.options}
+        picked={picked}
+        prices={code ? { ...prices, alone: `${priceText(UNIT_PRICE_CENTS.alone - code.cents)} · free shipping` } : prices}
+        school={visit.school}
+        boxCloses={visit.boxCloses} onPick={setPicked} />
       {picked === "box" && (
-        <p className="sc-hint">everyone&apos;s ships together in one box to your host, and they hand yours to you. you pay now.</p>
+        <p className="sc-hint">you pay now. everyone&apos;s comes in one box to your host, and they hand you yours before the game.</p>
       )}
       <div className="sc-field-group">
         <label className="sc-label" htmlFor="quantity">
@@ -222,7 +229,6 @@ export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: 
       <button className="sc-btn sc-btn--wide sc-buynow sc-buynow--checkout" type="submit" disabled={pending}>
         {pending ? "One sec…" : `Checkout · ${total}`}
       </button>
-      {!code && picked !== "box" && <p className="sc-hint sc-codehint">have a rep code? enter it at checkout before you pay.</p>}
     </form>
   );
 }

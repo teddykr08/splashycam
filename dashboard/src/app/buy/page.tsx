@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Clip, Footer, Logo, spin360 } from "../_components/Site";
 import { BuyForm, ReserveForm } from "../_components/OrderForms";
+import { CodeForm } from "../_components/CodeForm";
 import { Questions } from "../_components/Questions";
 import { Spin360 } from "../_components/Spin360";
+import { GAME_CODE } from "@/lib/attribution";
 import { priceLines } from "@/lib/store";
 import { firstParam, getStorefront } from "@/lib/storefront";
 
@@ -43,9 +45,19 @@ export default function BuyPage({ searchParams }: PageProps<"/buy">) {
 
 async function BuyPanel({ searchParams }: { searchParams: PageProps<"/buy">["searchParams"] }) {
   const params = await searchParams;
-  const { visit, state } = await getStorefront(firstParam(params.host));
+  const { visit, state } = await getStorefront(firstParam(params.host), firstParam(params.code));
+  const typed = firstParam(params.code)?.trim() || null;
+  const won = firstParam(params.win) === "1" || typed?.toUpperCase() === GAME_CODE;
   // ?win=1: they beat the scope game (10% off, unless a rep's code is on).
-  if (state === "open") return <BuyForm visit={visit} prices={priceLines()} won={firstParam(params.win) === "1"} />;
+  if (state === "open") {
+    return (
+      <>
+        {!visit.hostCode && <CodeForm tried={won ? null : typed} />}
+        {/* keyed so a newly applied code starts the form fresh */}
+        <BuyForm key={visit.hostCode ?? "none"} visit={visit} prices={priceLines()} won={won} />
+      </>
+    );
+  }
   if (state === "soldout") {
     return (
       <>

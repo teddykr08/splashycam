@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CopyLink } from "../_components/CopyLink";
-import { Logo } from "../../_components/Site";
+import { INSTAGRAM, Logo } from "../../_components/Site";
 import { dollars } from "@/lib/host-dashboard";
 import { HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
 import { boxesLive, hostCodesLive } from "@/lib/flags";
@@ -71,6 +71,25 @@ async function Dashboard({
         <CopyLink url={shareUrl} />
       </section>
 
+      <section className="sc-card sc-hostdash__card" aria-labelledby="post-title">
+        <h2 className="sc-hostdash__h" id="post-title">
+          a text you can send
+        </h2>
+        <CopyLink
+          id="share-text"
+          label="A text to send your players"
+          button="Copy text"
+          url={
+            taking
+              ? `this puts ur phone on ur water gun like a scope so u film ur kills. ${dollars(UNIT_PRICE_CENTS.box)} if u order w me by ${shipDate(boxClosesAt(host.game_starts_at)!.toISOString())}, i'll hand it to u: ${shareUrl}`
+              : `this puts ur phone on ur water gun like a scope so u film ur kills. ${HOST_CODE_OFF_PERCENT}% off w my link: ${shareUrl}`
+          }
+        />
+        <a className="sc-btn sc-btn--wide" href={`/h/${token}/story`} download={`splashy-cam-${host.slug ?? "rep"}.png`}>
+          Download your story graphic
+        </a>
+      </section>
+
       {hostCodesLive() && host.discount_code && (
         <section className="sc-card sc-hostdash__card" aria-labelledby="code-title">
           <h2 className="sc-hostdash__h" id="code-title">
@@ -78,8 +97,7 @@ async function Dashboard({
           </h2>
           <p className="sc-hostdash__code">{host.discount_code}</p>
           <p className="sc-hint">
-            {HOST_CODE_OFF_PERCENT}% off each for your players at checkout. Orders with your code count for you, same as your
-            link (never twice).
+            No link? They type this on splashycam.shop/buy. Same price, and it still counts for you.
           </p>
         </section>
       )}
@@ -131,6 +149,13 @@ async function Dashboard({
             When it closes we ship everything to you in one box, and you hand them out. Everyone&apos;s name is in the list below.
           </p>
         </section>
+      )}
+
+      {live && !taking && !box && (
+        <p className="sc-hint">
+          Want {dollars(HOST_CUT_CENTS.box)} each instead? Ask us for a school box: your players pay {dollars(UNIT_PRICE_CENTS.box)}, we ship them
+          all to you, you hand them out. DM @{INSTAGRAM} the day your game starts.
+        </p>
       )}
 
       <section className="sc-hostdash__orders" aria-labelledby="orders-title">

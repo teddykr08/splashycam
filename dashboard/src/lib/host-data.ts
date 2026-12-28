@@ -5,7 +5,7 @@
  */
 import { buildHostDashboard, type HostDashboard } from "./host-dashboard";
 import { schoolKey } from "./launch";
-import { buildRepRows, type RepHost } from "./reps";
+import { buildRepRows, parseRepCode, type RepHost } from "./reps";
 import type { HostForLink } from "./store";
 import { createAdminClient, type Db } from "./supabase/admin";
 import { parseHostCode } from "./variants";
@@ -36,15 +36,23 @@ export async function findHostByToken(token: string): Promise<DashboardHost | nu
   return data;
 }
 
+type LinkHost = HostForLink & { id: string; discount_code: string | null; shopify_discount_id: string | null };
+const LINK_HOST = "id, code, school, boxes_enabled, game_starts_at, discount_code, shopify_discount_id";
+
 /** The host behind a ?host= code on "/", or null for a missing/unknown code. */
-export async function findHostByCode(raw: unknown): Promise<(HostForLink & { id: string; discount_code: string | null; shopify_discount_id: string | null }) | null> {
+export async function findHostByCode(raw: unknown): Promise<LinkHost | null> {
   const code = parseHostCode(raw);
   if (!code) return null;
-  const { data, error } = await createAdminClient()
-    .from("hosts")
-    .select("id, code, school, boxes_enabled, game_starts_at, discount_code, shopify_discount_id")
-    .eq("code", code)
-    .maybeSingle();
+  const { data, error } = await createAdminClient().from("hosts").select(LINK_HOST).eq("code", code).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/** The host behind the code people type on the buy page ("67"), or null. */
+export async function findHostByRepCode(raw: unknown): Promise<LinkHost | null> {
+  const code = parseRepCode(raw);
+  if (!code) return null;
+  const { data, error } = await createAdminClient().from("hosts").select(LINK_HOST).eq("discount_code", code).maybeSingle();
   if (error) throw error;
   return data;
 }

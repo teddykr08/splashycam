@@ -7,17 +7,17 @@
 import { cache } from "react";
 import type { Visit } from "@/app/_components/OrderForms";
 import { boxesLive, hostCodesLive } from "./flags";
-import { findHostByCode } from "./host-data";
+import { findHostByCode, findHostByRepCode } from "./host-data";
 import { checkSoldOut } from "./inventory";
 import { boxClosesAt } from "./rules";
 import { deliveryOptions, readStoreConfig } from "./store";
 
 export type StoreState = "open" | "soldout" | "closed";
 
-export const getStorefront = cache(async (rawHost: string | undefined): Promise<{ visit: Visit; state: StoreState }> => {
+export const getStorefront = cache(async (rawHost: string | undefined, rawCode?: string): Promise<{ visit: Visit; state: StoreState }> => {
   let host = null;
   try {
-    host = await findHostByCode(rawHost);
+    host = (await findHostByRepCode(rawCode)) ?? (await findHostByCode(rawHost));
   } catch (error) {
     // The page still works without the host: Ship to me only, school typed in.
     console.error("[storefront host lookup]", error);
@@ -29,9 +29,8 @@ export const getStorefront = cache(async (rawHost: string | undefined): Promise<
     school: host?.school ?? null,
     options,
     boxCloses: options.includes("box") ? (boxClosesAt(host!.game_starts_at)?.toISOString() ?? null) : null,
-    // The rep's code rides along to checkout only while HOST_CODES is on, and only once
-    // it exists in Shopify: otherwise the page would promise a price checkout doesn't give.
-    discountCode: hostCodesLive() && host?.shopify_discount_id ? (host?.discount_code ?? null) : null,
+    // The rep's code rides along to checkout only while HOST_CODES is on.
+    discountCode: hostCodesLive() ? (host?.discount_code ?? null) : null,
   };
 
   const store = readStoreConfig(process.env, live);

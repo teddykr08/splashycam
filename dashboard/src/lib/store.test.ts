@@ -111,7 +111,7 @@ describe("store", () => {
 
   it("prices: Ship to me $19.99 with free shipping", () => {
     expect(priceLines().alone).toBe("$19.99 · free shipping");
-    expect(priceLines().box).toBe("$14.99 · save $5");
+    expect(priceLines().box).toBe("$14.99 · normally $19.99");
     expect(priceText(1500)).toBe("$15");
   });
 

@@ -40,6 +40,13 @@ export const GAME_CODE_OFF_PERCENT = 10;
 /** 10% of a $19.99 unit, rounded. */
 export const GAME_CODE_OFF_CENTS = 200;
 
+/**
+ * A shared Shopify code, 12.5% off Ship to me. The site sends it for a rep whose
+ * own code isn't in Shopify yet, so every new rep's link and code work right away.
+ * The rep is still credited through the "host" cart attribute.
+ */
+export const REP_FALLBACK_CODE = "SPLASHREP";
+
 /** What Shopify discount codes look like here: uppercase letters, digits, - and _. */
 export const DISCOUNT_CODE = /^[A-Z0-9_-]{2,30}$/;
 
