@@ -158,7 +158,7 @@ export interface RepHost {
   link_visits: number;
   school: string | null;
   boxes_enabled: boolean;
-  game_starts_at: string | null;
+  ship_to: unknown;
 }
 export interface RepOrder {
   host_id: string | null;
@@ -207,7 +207,7 @@ export async function loadRepRows(db: Db): Promise<RepRow[]> {
   const [hosts, orders, payouts] = await Promise.all([
     db
       .from("hosts")
-      .select("id, discount_code, slug, slug_custom, instagram, shopify_discount_id, link_visits, school, boxes_enabled, game_starts_at")
+      .select("id, discount_code, slug, slug_custom, instagram, shopify_discount_id, link_visits, school, boxes_enabled, ship_to")
       .order("created_at", { ascending: false }),
     db.from("orders").select("host_id, units, shipping, status, attributed_by").not("host_id", "is", null),
     db.from("payouts").select("host_id, amount_cents"),

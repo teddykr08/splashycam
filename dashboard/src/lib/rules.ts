@@ -8,13 +8,12 @@
  * How it works (box rules updated 2026-12-28):
  * - Two Shopify products, one option "Delivery": "School box" $14.99/unit and
  *   "Ship to me" $19.99/unit (free shipping). Quantity is the number of units;
- *   no pack discounts. A box is turned on per rep in /admin with a game date,
- *   and takes orders until 7 days before it (boxClosesAt).
+ *   no pack discounts.
  * - Host cut: $5 per box unit, $2.50 per solo unit, only on orders with a host.
  *   It's owed only once the unit counts as delivered (see unitStatus).
- * - Boxes: before the game, one box collects everything and ships 7 days before
- *   the start. During the game, a box ships 24h after its 5th order or 3 days
- *   after its first, whichever is first, even if under 5.
+ * - Boxes: the owner turns one on per rep, the rep says yes with an address. The
+ *   3rd mount fills it, which starts a 48h countdown for latecomers, then it
+ *   ships. Never filled within 10 days: everyone's refunded (by hand in Shopify).
  * - Solo orders ship the next business day (US Pacific).
  * - Payouts are weekly (Venmo), weeks starting Monday, US Pacific.
  * - No pot. No "ship mine alone" checkbox (anyone in a hurry picks Ship to me).
@@ -73,68 +72,51 @@ export function hostCutCents(units: number, shipping: Shipping, hasHost: boolean
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-export const BOX_FULL_AT = 5; // orders, not units
-export const FULL_GRACE_HOURS = 24; // add-on window after the 5th order
-export const BOX_MAX_OPEN_DAYS = 3; // in-game box ships 3 days after its first order at the latest
-export const PRE_GAME_SHIP_DAYS = 7; // the pre-game box ships 7 days before the start
-
-/** When a rep's box stops taking orders: 7 days before their game. Null without a date. */
-export function boxClosesAt(gameStartsAt: string | null): Date | null {
-  return gameStartsAt ? new Date(new Date(gameStartsAt).getTime() - PRE_GAME_SHIP_DAYS * DAY_MS) : null;
-}
-
-/** Whether a rep's box takes orders right now: turned on, with a game date more than 7 days away. */
-export function boxTakingOrders(host: { boxes_enabled: boolean; game_starts_at: string | null }, now: Date): boolean {
-  const closes = boxClosesAt(host.game_starts_at);
-  return host.boxes_enabled && closes !== null && now < closes;
-}
+/** Mounts (not orders) that fill a box. */
+export const BOX_MIN_UNITS = 3;
+/** Once it's full, how long latecomers can still join before it closes and ships. */
+export const BOX_GRACE_HOURS = 48;
+/** A box that never fills: everyone gets refunded this many days after its first order. */
+export const BOX_MAX_WAIT_DAYS = 10;
 
 export interface BoxFacts {
   /** When the box's first order arrived (boxes.opened_at). */
   openedAt: Date;
-  /** The host's game start (hosts.game_starts_at), if set. */
-  gameStartsAt: Date | null;
-  /** When the 5th order arrived (boxes.filled_at), if it has. */
+  /** When it reached BOX_MIN_UNITS (boxes.filled_at), if it has. */
   filledAt: Date | null;
-  /** Orders still in the box (after any have left to ship alone). */
-  orderIds: string[];
 }
 
-/**
- * When a box ships.
- * - Pre-game box (opened more than 7 days before the start): collects every
- *   order and ships 7 days before the start. Size doesn't matter.
- * - Otherwise (game on, inside the last 7 days, or no start date set): ships
- *   24h after the 5th order or 3 days after the first, whichever is first.
- */
-export function boxShipAt(box: Omit<BoxFacts, "orderIds">): { at: Date; reason: "pre_game" | "full" | "max_open" } {
-  if (box.gameStartsAt) {
-    const preGameShip = new Date(box.gameStartsAt.getTime() - PRE_GAME_SHIP_DAYS * DAY_MS);
-    if (box.openedAt < preGameShip) return { at: preGameShip, reason: "pre_game" };
-  }
-  const maxOpen = new Date(box.openedAt.getTime() + BOX_MAX_OPEN_DAYS * DAY_MS);
+export type BoxState =
+  /** Under 3: collecting. `at` = when it gives up and people get refunded. */
+  | { stage: "filling"; at: Date }
+  /** 3 or more: still taking orders until `at`. */
+  | { stage: "closing"; at: Date }
+  /** The 48 hours are up: ready for the owner to ship. */
+  | { stage: "closed"; at: Date }
+  /** Never filled: the owner refunds it. */
+  | { stage: "refund"; at: Date };
+
+/** Where an open box is. What moves it is filling up, not a date. */
+export function boxState(box: BoxFacts, now: Date): BoxState {
   if (box.filledAt) {
-    const afterGrace = new Date(box.filledAt.getTime() + FULL_GRACE_HOURS * HOUR_MS);
-    if (afterGrace < maxOpen) return { at: afterGrace, reason: "full" };
+    const at = new Date(box.filledAt.getTime() + BOX_GRACE_HOURS * HOUR_MS);
+    return { stage: now < at ? "closing" : "closed", at };
   }
-  return { at: maxOpen, reason: "max_open" };
+  const at = new Date(box.openedAt.getTime() + BOX_MAX_WAIT_DAYS * DAY_MS);
+  return { stage: now < at ? "filling" : "refund", at };
 }
 
-export type BoxDecision =
-  | { action: "wait"; until: Date }
-  | { action: "ship"; reason: "pre_game" | "full" | "max_open"; orderIds: string[] }
-  | { action: "close_empty" };
-
-/**
- * What the hourly cron should do with an open box right now.
- */
-export function decideBox(box: BoxFacts, now: Date): BoxDecision {
-  const { at, reason } = boxShipAt(box);
-  if (now < at) return { action: "wait", until: at };
-  if (box.orderIds.length === 0) return { action: "close_empty" };
-  return { action: "ship", reason, orderIds: box.orderIds };
+/** A rep's box shows to buyers once the owner turned it on and the rep said yes with an address. */
+export function boxReady(host: { boxes_enabled: boolean; ship_to: unknown }): boolean {
+  return host.boxes_enabled && host.ship_to != null;
 }
 
+/** ...and only while the current box (if one is open) still takes orders. */
+export function boxTakesOrders(box: BoxFacts | null, now: Date): boolean {
+  if (!box) return true;
+  const { stage } = boxState(box, now);
+  return stage === "filling" || stage === "closing";
+}
 
 // ---------------------------------------------------------------- solo shipping
 

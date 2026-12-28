@@ -10,7 +10,7 @@ import type { NextRequest } from "next/server";
 import { HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
 import { boxesLive } from "@/lib/flags";
 import { findHostByToken } from "@/lib/host-data";
-import { boxTakingOrders, UNIT_PRICE_CENTS } from "@/lib/rules";
+import { boxReady, UNIT_PRICE_CENTS } from "@/lib/rules";
 import { priceText } from "@/lib/store";
 
 const SKY = "#3bb4f2";
@@ -25,7 +25,7 @@ export async function GET(_req: NextRequest, { params }: RouteContext<"/h/[token
   const code = host.discount_code;
   const link = `splashycam.shop/${host.slug ?? ""}`;
 
-  const box = boxesLive() && boxTakingOrders(host, new Date());
+  const box = boxesLive() && boxReady(host);
 
   const [font, logo] = await Promise.all([
     readFile(join(process.cwd(), "assets/fredoka-700.woff")),

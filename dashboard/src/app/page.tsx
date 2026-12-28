@@ -8,7 +8,7 @@ import { Reveal } from "./_components/Reveal";
 import { ScopeGame } from "./_components/ScopeGame";
 import { Spin360 } from "./_components/Spin360";
 import { StickyBuy } from "./_components/StickyBuy";
-import { buyHref, priceLines } from "@/lib/store";
+import { buyHref, PRICE_LINE } from "@/lib/store";
 import { firstParam, getStorefront } from "@/lib/storefront";
 
 const BENEFITS: { title: string; text: string }[] = [
@@ -118,7 +118,7 @@ function BuyNow({ href, id }: { href: string; id: string }) {
       <Link href={href} className="sc-btn sc-buynow">
         Buy now
       </Link>
-      <p className="sc-buy__price">{priceLines().alone}</p>
+      <p className="sc-buy__price">{PRICE_LINE}</p>
     </div>
   );
 }
@@ -131,7 +131,7 @@ async function TopCta({ searchParams }: { searchParams: SearchParams }) {
     return (
       <>
         <BuyNow href={href} id="buy-top" />
-        <StickyBuy href={href} price={priceLines().alone} />
+        <StickyBuy href={href} price={PRICE_LINE} />
       </>
     );
   }

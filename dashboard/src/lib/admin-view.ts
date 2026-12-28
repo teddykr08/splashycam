@@ -3,7 +3,7 @@
  * database), tested in admin-view.test.ts.
  */
 import { schoolKey } from "./launch";
-import { decideBox, PICKUP_ALPHABET, soloShipDate, unitStatus, type BuyerResponse, type Shipping } from "./rules";
+import { boxState, PICKUP_ALPHABET, soloShipDate, unitStatus, type BuyerResponse, type Shipping } from "./rules";
 
 export interface AdminHost {
   id: string;
@@ -94,18 +94,10 @@ export function buildShipQueue(hosts: AdminHost[], boxes: AdminBox[], orders: Ad
   const readyBoxes: QueueBox[] = [];
   const fillingBoxes: QueueBox[] = [];
   for (const box of boxes.filter((b) => b.status === "open")) {
-    const host = hostById.get(box.host_id);
-    const decision = decideBox(
-      {
-        openedAt: new Date(box.opened_at),
-        gameStartsAt: asDate(host?.game_starts_at),
-        filledAt: asDate(box.filled_at),
-        orderIds: inBox(box.id).map((o) => o.id),
-      },
-      now,
-    );
-    if (decision.action === "ship") readyBoxes.push(row(box));
-    else if (decision.action === "wait") fillingBoxes.push(row(box, decision.until.toISOString()));
+    if (inBox(box.id).length === 0) continue;
+    const { stage, at } = boxState({ openedAt: new Date(box.opened_at), filledAt: asDate(box.filled_at) }, now);
+    if (stage === "closed") readyBoxes.push(row(box));
+    else if (stage !== "refund") fillingBoxes.push(row(box, at.toISOString()));
   }
   fillingBoxes.sort((a, b) => (a.shipsAt ?? "").localeCompare(b.shipsAt ?? ""));
 

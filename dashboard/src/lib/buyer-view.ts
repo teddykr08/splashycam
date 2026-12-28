@@ -2,7 +2,7 @@
  * What a buyer sees on their order page (/o/[orderId]/[sig]). Pure, tested in
  * buyer-view.test.ts.
  */
-import { boxShipAt, soloShipDate, type BuyerResponse, type Shipping } from "./rules";
+import { boxState, soloShipDate, type BuyerResponse, type Shipping } from "./rules";
 
 export interface BuyerOrderRow {
   buyer_name: string;
@@ -39,7 +39,7 @@ export interface BuyerView {
   shipping: Shipping;
   stage: BuyerStage;
   pickupCode: string | null;
-  /** Box filling: when it ships (ISO). Solo preparing: the ship date (YYYY-MM-DD). */
+  /** Box filling: when it closes and ships (ISO), once it's full. Solo preparing: the ship date (YYYY-MM-DD). */
   shipsBy: string | null;
   /** Show the "got it?" yes/no buttons. */
   canConfirm: boolean;
@@ -53,7 +53,7 @@ const firstName = (name: string | null | undefined) => (name ?? "").trim().split
 export function buildBuyerView(
   order: BuyerOrderRow,
   box: BuyerBoxRow | null,
-  host: { name: string | null; game_starts_at: string | null } | null,
+  host: { name: string | null } | null,
 ): BuyerView {
   let stage: BuyerStage;
   let shipsBy: string | null = null;
@@ -70,12 +70,9 @@ export function buildBuyerView(
   else if (box && (box.status === "shipped" || box.shipped_at)) stage = "box_on_the_way";
   else {
     stage = "box_filling";
-    if (box) {
-      shipsBy = boxShipAt({
-        openedAt: new Date(box.opened_at),
-        gameStartsAt: host?.game_starts_at ? new Date(host.game_starts_at) : null,
-        filledAt: box.filled_at ? new Date(box.filled_at) : null,
-      }).at.toISOString();
+    // Only a full box has a date: 48h after it filled.
+    if (box?.filled_at) {
+      shipsBy = boxState({ openedAt: new Date(box.opened_at), filledAt: new Date(box.filled_at) }, new Date()).at.toISOString();
     }
   }
 

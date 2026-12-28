@@ -23,7 +23,6 @@ const openBox: HostBoxRow = { id: "b1", status: "open", opened_at: "2027-03-18T0
 describe("host dashboard", () => {
   it("earned = delivered cuts, pending = the rest, cancelled ignored", () => {
     const d = buildHostDashboard(
-      { game_starts_at: null },
       [
         order({ id: "a", handed_off_at: "2027-03-19T00:00:00Z" }), // owed
         order({ id: "b" }), // pending
@@ -43,7 +42,6 @@ describe("host dashboard", () => {
 
   it("orders waiting for a handoff come first", () => {
     const d = buildHostDashboard(
-      { game_starts_at: null },
       [
         order({ id: "done", handed_off_at: "2027-03-19T00:00:00Z", created_at: "2027-03-19T12:00:00Z" }),
         order({ id: "wait", created_at: "2027-03-18T00:00:00Z" }),
@@ -58,23 +56,25 @@ describe("host dashboard", () => {
   });
 
   it("a locked order isn't offered for handoff", () => {
-    const d = buildHostDashboard({ game_starts_at: null }, [order({ id: "x", handoff_locked_at: "2027-03-19T00:00:00Z" })], [openBox], [], now);
+    const d = buildHostDashboard([order({ id: "x", handoff_locked_at: "2027-03-19T00:00:00Z" })], [openBox], [], now);
     expect(d.orders[0]).toMatchObject({ needsHandoff: false, locked: true });
   });
 
-  it("open box progress and ship date", () => {
-    const d = buildHostDashboard({ game_starts_at: null }, [order({ id: "a" }), order({ id: "b" }), order({ id: "c" })], [openBox], [], now);
-    expect(d.openBox).toEqual({ orders: 3, fullAt: 5, shipsAt: "2027-03-21T00:00:00.000Z", reason: "max_open" });
+  it("open box: how many mounts are in, and what happens next", () => {
+    const two = buildHostDashboard([order({ id: "a", units: 2 })], [openBox], [], now);
+    expect(two.openBox).toEqual({ units: 2, stage: "filling", at: "2027-03-28T00:00:00.000Z" });
+    const full = buildHostDashboard([order({ units: 3 })], [{ ...openBox, filled_at: "2027-03-19T00:00:00Z" }], [], now);
+    expect(full.openBox).toEqual({ units: 3, stage: "closing", at: "2027-03-21T00:00:00.000Z" });
   });
 
-  it("pre-game box ships 7 days before the start", () => {
-    const d = buildHostDashboard({ game_starts_at: "2027-05-10T17:00:00Z" }, [order({})], [openBox], [], now);
-    expect(d.openBox?.reason).toBe("pre_game");
-    expect(d.openBox?.shipsAt).toBe("2027-05-03T17:00:00.000Z");
+  it("a shipped box shows until everything in it is handed out", () => {
+    const shipped = { ...openBox, status: "shipped", delivered_at: "2027-03-19T00:00:00Z" };
+    expect(buildHostDashboard([order({})], [shipped], [], now).incoming).toEqual([{ id: "b1", units: 1, arrived: true }]);
+    expect(buildHostDashboard([order({ handed_off_at: "2027-03-19T01:00:00Z" })], [shipped], [], now).incoming).toEqual([]);
   });
 
   it("no open box → null", () => {
-    expect(buildHostDashboard({ game_starts_at: null }, [], [], [], now).openBox).toBeNull();
+    expect(buildHostDashboard([], [], [], now).openBox).toBeNull();
   });
 
   it("formats dollars", () => {

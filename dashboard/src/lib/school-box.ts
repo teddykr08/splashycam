@@ -1,70 +1,120 @@
 /**
- * Server-only: the School box list in /admin. A box is turned on per rep with a
- * school and a game date; it takes orders until 7 days before the game
- * (rules.boxClosesAt), then the owner ships everything in it to the rep.
+ * Server-only: school boxes. The owner turns one on per rep in /admin, the rep
+ * accepts on their page with an address, and it runs on how full it is
+ * (rules.boxState). Used by the buy page, the rep's page and /admin.
  */
-import { normalizeSchool, parseDate } from "./launch";
-import { boxClosesAt, BOX_FULL_AT, HOST_CUT_CENTS } from "./rules";
+import { boxReady, boxState, boxTakesOrders, HOST_CUT_CENTS, type BoxState } from "./rules";
 import type { Db } from "./supabase/admin";
 
-export interface BoxOrder {
-  id: string;
-  buyer_name: string;
+export interface BoxProgress {
   units: number;
+  /** "empty" until the first order. */
+  stage: BoxState["stage"] | "empty";
+  /** filling: refund date; closing: when it closes. ISO. */
+  at: string | null;
 }
+
+const LIVE = "id, box_id, buyer_name, buyer_email, units, status, handed_off_at";
+
+/** What buyers see for this rep: null unless their box is on, accepted and taking orders. */
+export async function loadBoxProgress(
+  db: Db,
+  host: { id: string; boxes_enabled: boolean; ship_to: unknown },
+  now = new Date(),
+): Promise<BoxProgress | null> {
+  if (!boxReady(host)) return null;
+  const box = await db.from("boxes").select("id, opened_at, filled_at").eq("host_id", host.id).eq("status", "open").maybeSingle();
+  if (box.error) throw box.error;
+  if (!box.data) return { units: 0, stage: "empty", at: null };
+  const facts = { openedAt: new Date(box.data.opened_at), filledAt: box.data.filled_at ? new Date(box.data.filled_at) : null };
+  const orders = await db.from("orders").select("units").eq("box_id", box.data.id).neq("status", "cancelled");
+  if (orders.error) throw orders.error;
+  const units = (orders.data ?? []).reduce((n, o) => n + o.units, 0);
+  if (units === 0) return { units: 0, stage: "empty", at: null };
+  if (!boxTakesOrders(facts, now)) return null;
+  const { stage, at } = boxState(facts, now);
+  return { units, stage, at: at.toISOString() };
+}
+
+export interface ShipTo {
+  name: string;
+  address1: string;
+  address2: string;
+  city: string;
+  state: string;
+  zip: string;
+}
+
+/** The rep's "yes, i'm in" form: a real US mailing address. */
+export function parseShipTo(get: (k: string) => string): { ok: true; shipTo: ShipTo } | { ok: false; message: string } {
+  const v = (k: string) => get(k).trim().replace(/\s+/g, " ").slice(0, 120);
+  const shipTo: ShipTo = {
+    name: v("name"),
+    address1: v("address1"),
+    address2: v("address2"),
+    city: v("city"),
+    state: v("state").toUpperCase(),
+    zip: v("zip"),
+  };
+  if (!shipTo.name || !shipTo.address1 || !shipTo.city) return { ok: false, message: "Fill in your name, street and city." };
+  if (!/^[A-Z]{2}$/.test(shipTo.state)) return { ok: false, message: "State is two letters, like CA." };
+  if (!/^\d{5}(-\d{4})?$/.test(shipTo.zip)) return { ok: false, message: "That ZIP code doesn't look right." };
+  return { ok: true, shipTo };
+}
+
+export function addressLines(raw: unknown): string[] {
+  const a = raw as Partial<ShipTo> | null;
+  if (!a?.address1) return [];
+  return [a.name, a.address1, a.address2, `${a.city}, ${a.state} ${a.zip}`].filter((x): x is string => !!x);
+}
+
 export interface BoxView {
   id: string;
   code: string | null;
   school: string | null;
-  closesAt: string | null;
-  orders: BoxOrder[];
+  stage: BoxState["stage"] | "shipped";
+  at: string | null;
+  address: string[];
+  orders: { id: string; name: string; email: string; units: number; handedOut: boolean }[];
   units: number;
-  /** What the rep earns on this box. */
   cutCents: number;
-  /** 5 or more orders: the goal we tell reps. A smaller box still ships. */
-  full: boolean;
+  /** The rep said it arrived. */
+  arrived: boolean;
 }
 
-/** Every open box with its live orders, oldest first. */
-export async function loadOpenBoxes(db: Db): Promise<BoxView[]> {
-  const boxes = await db.from("boxes").select("id, host_id, opened_at").eq("status", "open").order("opened_at", { ascending: true });
+/** /admin: open boxes, and shipped ones until everything in them is handed out. */
+export async function loadBoxes(db: Db, now = new Date()): Promise<BoxView[]> {
+  const boxes = await db
+    .from("boxes")
+    .select("id, host_id, status, opened_at, filled_at, delivered_at")
+    .in("status", ["open", "shipped"])
+    .order("opened_at", { ascending: true });
   if (boxes.error) throw boxes.error;
   if (!boxes.data?.length) return [];
   const [hosts, orders] = await Promise.all([
-    db.from("hosts").select("id, discount_code, school, game_starts_at").in("id", boxes.data.map((b) => b.host_id)),
-    db.from("orders").select("id, box_id, buyer_name, units, status").in("box_id", boxes.data.map((b) => b.id)).neq("status", "cancelled"),
+    db.from("hosts").select("id, discount_code, school, ship_to").in("id", boxes.data.map((b) => b.host_id)),
+    db.from("orders").select(LIVE).in("box_id", boxes.data.map((b) => b.id)).neq("status", "cancelled"),
   ]);
   if (hosts.error) throw hosts.error;
   if (orders.error) throw orders.error;
-  return boxes.data.map((b) => {
-    const host = hosts.data?.find((h) => h.id === b.host_id);
-    const mine = (orders.data ?? []).filter((o) => o.box_id === b.id);
-    const units = mine.reduce((n, o) => n + o.units, 0);
-    return {
-      id: b.id,
-      code: host?.discount_code ?? null,
-      school: host?.school ?? null,
-      closesAt: boxClosesAt(host?.game_starts_at ?? null)?.toISOString() ?? null,
-      orders: mine.map(({ id, buyer_name, units }) => ({ id, buyer_name, units })),
-      units,
-      cutCents: units * HOST_CUT_CENTS.box,
-      full: mine.length >= BOX_FULL_AT,
-    };
-  });
-}
-
-/** The /admin box form: a school and a real game date more than a week away. */
-export function parseBoxForm(schoolRaw: string, dateRaw: string, now: Date): { ok: true; school: string; gameStartsAt: string } | { ok: false; message: string } {
-  const school = normalizeSchool(schoolRaw);
-  if (!school || school.length > 120) return { ok: false, message: "Add the school's name." };
-  const date = parseDate(dateRaw);
-  if (!date) return { ok: false, message: "Pick the day the game starts." };
-  // Late that evening Pacific, so "order by Mon, Jan 11" includes all of Monday.
-  const evening = new Date(`${date}T06:59:00.000Z`);
-  evening.setUTCDate(evening.getUTCDate() + 1);
-  const gameStartsAt = evening.toISOString();
-  if (now >= boxClosesAt(gameStartsAt)!) {
-    return { ok: false, message: "The box closes 7 days before the game, so the game has to be more than a week away." };
-  }
-  return { ok: true, school, gameStartsAt };
+  return boxes.data
+    .map((b): BoxView => {
+      const host = hosts.data?.find((h) => h.id === b.host_id);
+      const mine = (orders.data ?? []).filter((o) => o.box_id === b.id);
+      const units = mine.reduce((n, o) => n + o.units, 0);
+      const state = boxState({ openedAt: new Date(b.opened_at), filledAt: b.filled_at ? new Date(b.filled_at) : null }, now);
+      return {
+        id: b.id,
+        code: host?.discount_code ?? null,
+        school: host?.school ?? null,
+        stage: b.status === "open" ? state.stage : "shipped",
+        at: b.status === "open" ? state.at.toISOString() : null,
+        address: addressLines(host?.ship_to),
+        orders: mine.map((o) => ({ id: o.id, name: o.buyer_name, email: o.buyer_email, units: o.units, handedOut: !!o.handed_off_at })),
+        units,
+        cutCents: units * HOST_CUT_CENTS.box,
+        arrived: !!b.delivered_at,
+      };
+    })
+    .filter((b) => b.orders.length > 0 && (b.stage !== "shipped" || b.orders.some((o) => !o.handedOut)));
 }

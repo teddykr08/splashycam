@@ -11,7 +11,7 @@
  *   SHOPIFY_STORE_DOMAIN=<domain>     optional, default nki1un-ai.myshopify.com
  *   HIDE_BOXES=true                   hides every School box (flags.ts)
  */
-import { boxTakingOrders, UNIT_PRICE_CENTS, type Delivery } from "./rules";
+import { UNIT_PRICE_CENTS, type Delivery } from "./rules";
 import { HOST_ATTRIBUTE } from "./variants";
 
 export const MAX_QUANTITY = 10;
@@ -29,15 +29,12 @@ export interface HostForLink {
   code: string;
   school: string | null;
   boxes_enabled: boolean;
-  game_starts_at: string | null;
+  ship_to: unknown;
 }
 
-/**
- * School box only while boxes are live, through a host link, and only while that
- * host's box takes orders. Everyone else gets Ship to me.
- */
-export function deliveryOptions(host: Pick<HostForLink, "boxes_enabled" | "game_starts_at"> | null, boxesLive: boolean, now = new Date()): Delivery[] {
-  return boxesLive && host && boxTakingOrders(host, now) ? ["box", "alone"] : ["alone"];
+/** School box only when the rep's box takes orders (school-box.loadBoxProgress). Everyone else gets Ship to me. */
+export function deliveryOptions(boxOpen: boolean, boxesLive: boolean): Delivery[] {
+  return boxesLive && boxOpen ? ["box", "alone"] : ["alone"];
 }
 
 /** A whole number from 1 to MAX_QUANTITY, or null. */
@@ -122,16 +119,8 @@ export function priceText(cents: number): string {
   return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
 }
 
-/**
- * Price lines for the buy flow. Only rendered once the store is open; nothing
- * priced shows while STORE_OPEN is off. The box line only shows while boxes are live.
- */
-export function priceLines(): Record<Delivery, string> {
-  return {
-    box: `${priceText(UNIT_PRICE_CENTS.box)} · normally ${priceText(UNIT_PRICE_CENTS.alone)}`,
-    alone: `${priceText(UNIT_PRICE_CENTS.alone)} · free shipping`,
-  };
-}
+/** "$19.99 · free shipping", next to the Buy now buttons on "/". */
+export const PRICE_LINE = `${priceText(UNIT_PRICE_CENTS.alone)} · free shipping`;
 
 /** The buy page, carrying the host link along: "/buy" or "/buy?host=LINCOLN-7KX". */
 export function buyHref(hostCode: string | null): string {

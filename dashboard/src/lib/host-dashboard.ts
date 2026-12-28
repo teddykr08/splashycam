@@ -2,7 +2,7 @@
  * What a host sees on their private dashboard (/h/[token]), computed from their
  * own rows. Pure (no database), tested in host-dashboard.test.ts.
  */
-import { BOX_FULL_AT, boxShipAt, unitStatus, type BuyerResponse, type Shipping } from "./rules";
+import { boxState, unitStatus, type BoxState, type BuyerResponse, type Shipping } from "./rules";
 
 export interface HostOrderRow {
   id: string;
@@ -43,6 +43,8 @@ export interface HostOrderView {
   /** Too many wrong codes: locked until the owner clears it. */
   locked: boolean;
   handedOff: boolean;
+  /** Their box got to the rep, so they can hand it out. */
+  boxArrived: boolean;
   owed: boolean;
   createdAt: string;
 }
@@ -53,12 +55,10 @@ export interface HostDashboard {
   paidCents: number;
   /** Host cut on units not delivered yet. */
   pendingCents: number;
-  openBox: null | {
-    orders: number;
-    fullAt: number;
-    shipsAt: string; // ISO
-    reason: "pre_game" | "full" | "max_open";
-  };
+  /** The box collecting orders now, if it has any. */
+  openBox: null | { units: number; stage: BoxState["stage"]; at: string };
+  /** Shipped boxes with something left to hand out, newest first. */
+  incoming: { id: string; units: number; arrived: boolean }[];
   orders: HostOrderView[];
 }
 
@@ -66,7 +66,6 @@ const asDate = (s: string | null) => (s ? new Date(s) : null);
 const asResponse = (s: string): BuyerResponse => (s === "yes" || s === "no" ? s : "none");
 
 export function buildHostDashboard(
-  host: { game_starts_at: string | null },
   orders: HostOrderRow[],
   boxes: HostBoxRow[],
   payouts: HostPayoutRow[],
@@ -100,6 +99,7 @@ export function buildHostDashboard(
       needsHandoff: o.shipping === "box" && !!o.pickup_code && !o.handed_off_at && !o.handoff_locked_at,
       locked: !o.handed_off_at && !!o.handoff_locked_at,
       handedOff: !!o.handed_off_at,
+      boxArrived: !!box?.delivered_at,
       owed,
       createdAt: o.created_at,
     };
@@ -110,18 +110,18 @@ export function buildHostDashboard(
 
   const open = boxes.find((b) => b.status === "open");
   let openBox: HostDashboard["openBox"] = null;
-  if (open) {
-    const inBox = live.filter((o) => o.box_id === open.id && o.shipping === "box").length;
-    const ship = boxShipAt({
-      openedAt: new Date(open.opened_at),
-      gameStartsAt: asDate(host.game_starts_at),
-      filledAt: asDate(open.filled_at),
-    });
-    openBox = { orders: inBox, fullAt: BOX_FULL_AT, shipsAt: ship.at.toISOString(), reason: ship.reason };
+  const unitsIn = (boxId: string) => live.filter((o) => o.box_id === boxId && o.shipping === "box").reduce((n, o) => n + o.units, 0);
+  if (open && unitsIn(open.id) > 0) {
+    const state = boxState({ openedAt: new Date(open.opened_at), filledAt: asDate(open.filled_at) }, now);
+    openBox = { units: unitsIn(open.id), stage: state.stage, at: state.at.toISOString() };
   }
+  const incoming = boxes
+    .filter((b) => b.status === "shipped" && live.some((o) => o.box_id === b.id && !o.handed_off_at))
+    .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+    .map((b) => ({ id: b.id, units: unitsIn(b.id), arrived: !!b.delivered_at }));
 
   const paidCents = payouts.filter((p) => p.paid_at).reduce((sum, p) => sum + p.amount_cents, 0);
-  return { earnedCents, paidCents, pendingCents, openBox, orders: views };
+  return { earnedCents, paidCents, pendingCents, openBox, incoming, orders: views };
 }
 
 /** "$12.50" */

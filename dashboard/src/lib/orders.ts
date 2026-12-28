@@ -5,7 +5,7 @@
 import { randomInt } from "node:crypto";
 import { attributeOrder, REP_FALLBACK_CODE } from "./attribution";
 import { boxesLive } from "./flags";
-import { BOX_FULL_AT, classifyOrder, generatePickupCode, hostCutCents, orderPriceCents } from "./rules";
+import { BOX_MIN_UNITS, classifyOrder, generatePickupCode, hostCutCents, orderPriceCents } from "./rules";
 import type { ParsedOrder } from "./shopify";
 import type { Json } from "./database.types";
 import type { Db } from "./supabase/admin";
@@ -136,7 +136,13 @@ async function openBoxFor(db: Db, hostId: string): Promise<string> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const open = await db.from("boxes").select("id").eq("host_id", hostId).eq("status", "open").maybeSingle();
     if (open.error) throw open.error;
-    if (open.data) return open.data.id;
+    if (open.data) {
+      // Everyone in it was cancelled (say, a box that never filled): it starts over with this order.
+      const live = await db.from("orders").select("id").eq("box_id", open.data.id).neq("status", "cancelled");
+      if (live.error) throw live.error;
+      if (!live.data?.length) await must(db.from("boxes").update({ opened_at: new Date().toISOString(), filled_at: null }).eq("id", open.data.id));
+      return open.data.id;
+    }
 
     const created = await db.from("boxes").insert({ host_id: hostId }).select("id").single();
     if (!created.error) return created.data.id;
@@ -147,23 +153,18 @@ async function openBoxFor(db: Db, hostId: string): Promise<string> {
 }
 
 /**
- * Keeps boxes.filled_at in step with the box's live order count while it's open:
- * set when it reaches 5 orders, cleared if a cancellation drops it below 5.
+ * Keeps boxes.filled_at in step with the box's mount count while it's open:
+ * set when it reaches 3, cleared if a cancellation drops it below that.
  */
 async function syncFilledAt(db: Db, boxId: string): Promise<void> {
   const box = await db.from("boxes").select("status, filled_at").eq("id", boxId).single();
   if (box.error) throw box.error;
   if (box.data.status !== "open") return;
 
-  const count = await db
-    .from("orders")
-    .select("id", { count: "exact", head: true })
-    .eq("box_id", boxId)
-    .eq("shipping", "box")
-    .neq("status", "cancelled");
-  if (count.error) throw count.error;
+  const live = await db.from("orders").select("units").eq("box_id", boxId).eq("shipping", "box").neq("status", "cancelled");
+  if (live.error) throw live.error;
 
-  const full = (count.count ?? 0) >= BOX_FULL_AT;
+  const full = (live.data ?? []).reduce((n, o) => n + o.units, 0) >= BOX_MIN_UNITS;
   if (full && !box.data.filled_at) {
     await must(db.from("boxes").update({ filled_at: new Date().toISOString() }).eq("id", boxId).is("filled_at", null));
   } else if (!full && box.data.filled_at) {

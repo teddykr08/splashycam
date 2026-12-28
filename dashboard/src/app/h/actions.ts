@@ -7,6 +7,8 @@
 import { revalidatePath } from "next/cache";
 import { findHostByToken } from "@/lib/host-data";
 import { HANDOFF_MAX_WRONG, normalizePickupCode, PICKUP_CODE_LENGTH, recordWrongCode } from "@/lib/rules";
+import { parseShipTo } from "@/lib/school-box";
+import type { Json } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type HandoffState = { status: "idle" | "done" } | { status: "error"; message: string };
@@ -81,4 +83,55 @@ export async function confirmHandoff(token: string, orderId: string, _prev: Hand
     console.error("[handoff]", err);
     return { status: "error", message: "Something went wrong. Try again in a minute." };
   }
+}
+
+// ---------------------------------------------------------------- school box
+
+export type BoxAcceptState = { message: string | null; values?: Record<string, string> };
+
+/** The rep says yes to the box we turned on, with an address. From then on buyers see it. */
+export async function acceptBox(token: string, _prev: BoxAcceptState, fd: FormData): Promise<BoxAcceptState> {
+  const values = Object.fromEntries(["name", "address1", "address2", "city", "state", "zip"].map((k) => [k, String(fd.get(k) ?? "").slice(0, 120)]));
+  const parsed = parseShipTo((k) => values[k] ?? "");
+  if (!parsed.ok) return { message: parsed.message, values };
+  try {
+    const host = await findHostByToken(token);
+    if (!host || !host.boxes_enabled) return { message: "Your school box isn't on right now. DM us and we'll fix it.", values };
+    const { error } = await createAdminClient().from("hosts").update({ ship_to: parsed.shipTo as unknown as Json }).eq("id", host.id);
+    if (error) throw error;
+  } catch (err) {
+    console.error("[box accept]", err);
+    return { message: "Something went wrong. Try again in a minute.", values };
+  }
+  revalidatePath(`/h/${token}`);
+  return { message: null };
+}
+
+/** "It's here": the box arrived, so the rep can start handing them out. */
+export async function boxArrived(token: string, boxId: string) {
+  const host = await findHostByToken(token);
+  if (!host) return;
+  const { error } = await createAdminClient()
+    .from("boxes")
+    .update({ delivered_at: new Date().toISOString() })
+    .eq("id", boxId)
+    .eq("host_id", host.id)
+    .eq("status", "shipped")
+    .is("delivered_at", null);
+  if (error) throw error;
+  revalidatePath(`/h/${token}`);
+}
+
+/** "Gave it to them": checks one name off (and back on, if they tapped the wrong one). */
+export async function setHandedOut(token: string, orderId: string, handedOut: boolean) {
+  const host = await findHostByToken(token);
+  if (!host) return;
+  const { error } = await createAdminClient()
+    .from("orders")
+    .update({ handed_off_at: handedOut ? new Date().toISOString() : null })
+    .eq("id", orderId)
+    .eq("host_id", host.id)
+    .eq("shipping", "box");
+  if (error) throw error;
+  revalidatePath(`/h/${token}`);
 }

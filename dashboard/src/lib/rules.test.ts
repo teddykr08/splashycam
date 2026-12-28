@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  boxShipAt,
+  boxState,
   classifyOrder,
-  decideBox,
   generatePickupCode,
   recordWrongCode,
   hostCutCents,
@@ -12,7 +11,6 @@ import {
   payoutWeekStart,
   soloShipDate,
   unitStatus,
-  type BoxFacts,
   type UnitFacts,
 } from "./rules";
 
@@ -71,48 +69,19 @@ describe("host cut", () => {
 
 });
 
-describe("box timing", () => {
-  const start = d("2027-02-20T15:00:00Z");
-  const box = (over: Partial<BoxFacts>): BoxFacts => ({
-    openedAt: d("2027-01-01T12:00:00Z"),
-    gameStartsAt: start,
-    filledAt: null,
-    orderIds: ["o1"],
-    ...over,
+describe("box timing: it fills up, it doesn't run on a date", () => {
+  const openedAt = d("2027-01-01T12:00:00Z");
+
+  it("under 3: filling, then refunds after 10 days", () => {
+    expect(boxState({ openedAt, filledAt: null }, d("2027-01-05T00:00:00Z"))).toEqual({ stage: "filling", at: d("2027-01-11T12:00:00Z") });
+    expect(boxState({ openedAt, filledAt: null }, d("2027-01-11T12:00:00Z")).stage).toBe("refund");
   });
 
-  it("pre-game box ships 7 days before the start, however many orders", () => {
-    expect(boxShipAt(box({}))).toEqual({ at: d("2027-02-13T15:00:00Z"), reason: "pre_game" });
-    // filling up early doesn't ship it sooner
-    expect(boxShipAt(box({ filledAt: d("2027-01-05T00:00:00Z") })).reason).toBe("pre_game");
+  it("3 in: 48 more hours, then it ships, however long it took to fill", () => {
+    const filledAt = d("2027-01-11T11:00:00Z");
+    expect(boxState({ openedAt, filledAt }, d("2027-01-13T10:59:00Z"))).toEqual({ stage: "closing", at: d("2027-01-13T11:00:00Z") });
+    expect(boxState({ openedAt, filledAt }, d("2027-01-13T11:00:00Z")).stage).toBe("closed");
   });
-
-  it("in-game box: 24h after the 5th order when that's sooner", () => {
-    const b = box({ openedAt: d("2027-03-01T12:00:00Z"), filledAt: d("2027-03-02T09:00:00Z") });
-    expect(boxShipAt(b)).toEqual({ at: d("2027-03-03T09:00:00Z"), reason: "full" });
-  });
-
-  it("in-game box: 3 days after the first order when that's sooner", () => {
-    const b = box({ openedAt: d("2027-03-01T12:00:00Z"), filledAt: d("2027-03-03T18:00:00Z") });
-    expect(boxShipAt(b)).toEqual({ at: d("2027-03-04T12:00:00Z"), reason: "max_open" });
-    expect(boxShipAt(box({ openedAt: d("2027-03-01T12:00:00Z") }))).toEqual({ at: d("2027-03-04T12:00:00Z"), reason: "max_open" });
-  });
-
-  it("box opened inside the last 7 days before the start uses the in-game rule", () => {
-    expect(boxShipAt(box({ openedAt: d("2027-02-15T12:00:00Z") })).reason).toBe("max_open");
-  });
-
-  it("no start date set: in-game rule", () => {
-    expect(boxShipAt(box({ gameStartsAt: null })).reason).toBe("max_open");
-  });
-
-  it("decideBox: wait, then ship even under 5; close an empty box", () => {
-    const b = box({ gameStartsAt: null, orderIds: ["o1", "o2"] });
-    expect(decideBox(b, d("2027-01-02T00:00:00Z"))).toEqual({ action: "wait", until: d("2027-01-04T12:00:00Z") });
-    expect(decideBox(b, d("2027-01-04T12:00:00Z"))).toEqual({ action: "ship", reason: "max_open", orderIds: ["o1", "o2"] });
-    expect(decideBox({ ...b, orderIds: [] }, d("2027-01-05T00:00:00Z"))).toEqual({ action: "close_empty" });
-  });
-
 });
 
 describe("solo shipping", () => {

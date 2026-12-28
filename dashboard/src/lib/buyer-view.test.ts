@@ -21,13 +21,14 @@ const box = (over: Partial<BuyerBoxRow>): BuyerBoxRow => ({
   delivered_at: null,
   ...over,
 });
-const host = { name: "Jordan Park", game_starts_at: null };
+const host = { name: "Jordan Park" };
 
 describe("buyer view", () => {
-  it("box filling: pickup code, ship-by date, no buttons yet", () => {
+  it("box filling: pickup code, no date until it fills, no buttons yet", () => {
     const v = buildBuyerView(order({}), box({}), host);
     expect(v).toMatchObject({ firstName: "Sam", stage: "box_filling", pickupCode: "ABC123", canConfirm: false, hostFirstName: "Jordan" });
-    expect(v.shipsBy).toBe("2027-03-04T12:00:00.000Z");
+    expect(v.shipsBy).toBeNull();
+    expect(buildBuyerView(order({}), box({ filled_at: "2027-03-02T12:00:00Z" }), host).shipsBy).toBe("2027-03-04T12:00:00.000Z");
   });
 
   it("box on the way, then at the host (buttons appear)", () => {

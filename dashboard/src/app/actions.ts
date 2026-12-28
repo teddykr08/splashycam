@@ -19,6 +19,7 @@ import {
   type ReservationField,
 } from "@/lib/launch";
 import { createRep } from "@/lib/reps";
+import { loadBoxProgress } from "@/lib/school-box";
 import type { Delivery } from "@/lib/rules";
 import { cartPermalink, deliveryOptions, MAX_QUANTITY, parseQuantity, readStoreConfig } from "@/lib/store";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -74,7 +75,7 @@ export async function reserve(_prev: ReserveState, fd: FormData): Promise<Reserv
 
   try {
     const host = await findHostByCode(fd.get("host"));
-    const parsed = parseReservation(fd, { hostSchool: host?.school ?? null, options: deliveryOptions(host, boxesLive()) });
+    const parsed = parseReservation(fd, { hostSchool: host?.school ?? null, options: deliveryOptions(false, false) });
     if (!parsed.ok) return { status: "error", message: "Check the highlighted fields.", errors: parsed.errors, values };
 
     const db = createAdminClient();
@@ -118,8 +119,16 @@ export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise
     console.error("[checkout]", error);
     return { status: "error", message: "Something went wrong. Try again in a minute." };
   }
-  const options = deliveryOptions(host, live);
+  let boxOpen = false;
+  try {
+    boxOpen = live && !!host && (await loadBoxProgress(createAdminClient(), host)) !== null;
+  } catch (error) {
+    console.error("[checkout box]", error);
+  }
+  const options = deliveryOptions(boxOpen, live);
   const picked = String(fd.get("delivery") ?? "") as Delivery;
+  // The box closed while they were on the page: don't quietly switch them to a different price.
+  if (picked === "box" && !boxOpen) return { status: "error", message: "That school box just closed. Refresh the page to see what's open." };
   const delivery = options.length === 1 ? options[0] : options.includes(picked) ? picked : null;
   if (!delivery) return { status: "error", message: "Pick School box or Ship to me." };
 

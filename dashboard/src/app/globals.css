@@ -1897,3 +1897,36 @@ body {
   font-size: 0.95rem;
   white-space: nowrap;
 }
+
+/* ---- school box ---- */
+.sc-delivery__option span.sc-delivery__price {
+  display: block;
+}
+
+.sc-delivery__price s {
+  font-weight: 600;
+  opacity: 0.55;
+}
+
+.sc-boxstatus {
+  display: grid;
+  gap: 8px;
+}
+
+.sc-boxstatus p {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.sc-boxform {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  text-align: start;
+}
+
+.sc-boxsteps {
+  margin: 0;
+  padding-inline-start: 1.3em;
+  text-align: start;
+}

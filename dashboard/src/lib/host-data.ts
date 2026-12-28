@@ -19,8 +19,8 @@ export interface DashboardHost {
   instagram: string | null;
   code: string;
   school: string | null;
-  game_starts_at: string | null;
   boxes_enabled: boolean;
+  ship_to: unknown;
   discount_code: string | null;
   slug: string | null;
 }
@@ -29,7 +29,7 @@ export async function findHostByToken(token: string): Promise<DashboardHost | nu
   if (!TOKEN.test(token)) return null;
   const { data, error } = await createAdminClient()
     .from("hosts")
-    .select("id, name, instagram, code, school, game_starts_at, boxes_enabled, discount_code, slug")
+    .select("id, name, instagram, code, school, ship_to, boxes_enabled, discount_code, slug")
     .eq("dashboard_token", token)
     .maybeSingle();
   if (error) throw error;
@@ -37,7 +37,7 @@ export async function findHostByToken(token: string): Promise<DashboardHost | nu
 }
 
 type LinkHost = HostForLink & { id: string; discount_code: string | null; shopify_discount_id: string | null };
-const LINK_HOST = "id, code, school, boxes_enabled, game_starts_at, discount_code, shopify_discount_id";
+const LINK_HOST = "id, code, school, boxes_enabled, ship_to, discount_code, shopify_discount_id";
 
 /** The host behind a ?host= code on "/", or null for a missing/unknown code. */
 export async function findHostByCode(raw: unknown): Promise<LinkHost | null> {
@@ -93,7 +93,7 @@ export async function loadHostDashboard(
 
   return {
     host,
-    dashboard: buildHostDashboard(host, orders.data ?? [], boxes.data ?? [], payouts.data ?? [], new Date()),
+    dashboard: buildHostDashboard(orders.data ?? [], boxes.data ?? [], payouts.data ?? [], new Date()),
     reservations,
     // Same numbers as /admin: what each unit earns (cancelled orders excluded), and payouts.
     money: (({ owedCents, paidCents }) => ({ owedCents, paidCents }))(

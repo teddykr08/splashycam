@@ -9,7 +9,8 @@ import type { Visit } from "@/app/_components/OrderForms";
 import { boxesLive, hostCodesLive } from "./flags";
 import { findHostByCode, findHostByRepCode } from "./host-data";
 import { checkSoldOut } from "./inventory";
-import { boxClosesAt } from "./rules";
+import { loadBoxProgress, type BoxProgress } from "./school-box";
+import { createAdminClient } from "./supabase/admin";
 import { deliveryOptions, readStoreConfig } from "./store";
 
 export type StoreState = "open" | "soldout" | "closed";
@@ -23,12 +24,17 @@ export const getStorefront = cache(async (rawHost: string | undefined, rawCode?:
     console.error("[storefront host lookup]", error);
   }
   const live = boxesLive();
-  const options = deliveryOptions(host, live);
+  let box: BoxProgress | null = null;
+  try {
+    if (live && host) box = await loadBoxProgress(createAdminClient(), host);
+  } catch (error) {
+    console.error("[storefront box]", error); // Ship to me still works
+  }
   const visit: Visit = {
     hostCode: host?.code ?? null,
     school: host?.school ?? null,
-    options,
-    boxCloses: options.includes("box") ? (boxClosesAt(host!.game_starts_at)?.toISOString() ?? null) : null,
+    options: deliveryOptions(box !== null, live),
+    box,
     // The rep's code rides along to checkout only while HOST_CODES is on.
     discountCode: hostCodesLive() ? (host?.discount_code ?? null) : null,
   };

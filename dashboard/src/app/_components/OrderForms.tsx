@@ -4,7 +4,8 @@ import { useActionState, useState } from "react";
 import { reserve, startCheckout, type CheckoutState, type ReserveState } from "../actions";
 import type { ReservationField } from "@/lib/launch";
 import { GAME_CODE, GAME_CODE_OFF_CENTS, GAME_CODE_OFF_PERCENT, HOST_CODE_OFF_CENTS, HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
-import { SHOP_TIME_ZONE, UNIT_PRICE_CENTS, type Delivery } from "@/lib/rules";
+import { BOX_MAX_WAIT_DAYS, BOX_MIN_UNITS, SHOP_TIME_ZONE, UNIT_PRICE_CENTS, type Delivery } from "@/lib/rules";
+import type { BoxProgress } from "@/lib/school-box";
 import { FIRST_DROP_NOTE, MAX_QUANTITY, priceText } from "@/lib/store";
 import { VARIANT_TITLES } from "@/lib/variants";
 import { Field, inputProps } from "./Field";
@@ -17,16 +18,49 @@ export interface Visit {
   school: string | null;
   /** School box only through a host link with boxes on (store.deliveryOptions). */
   options: Delivery[];
-  /** When their school box stops taking orders (ISO), while it does. */
-  boxCloses: string | null;
+  /** Their school box, while it takes orders. */
+  box: BoxProgress | null;
   /** The rep's discount code, applied at checkout (HOST_CODES on), else null. */
   discountCode: string | null;
 }
 
-const HINTS: Record<Delivery, string> = { box: "pick it up from your host", alone: "mailed to you" };
+const HINTS: Record<Delivery, string> = { box: "your host hands it to you at school", alone: "comes to your house" };
 
-const closeDay = (iso: string) =>
-  new Intl.DateTimeFormat("en-US", { timeZone: SHOP_TIME_ZONE, weekday: "short", month: "short", day: "numeric" }).format(new Date(iso));
+const closeTime = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: SHOP_TIME_ZONE, weekday: "short", month: "short", day: "numeric", hour: "numeric" }).format(new Date(iso));
+
+/** One price: the old one crossed out when it's lower. Shipping is always free. */
+function Price({ cents }: { cents: number }) {
+  const list = UNIT_PRICE_CENTS.alone;
+  return (
+    <span className="sc-delivery__price">
+      {cents < list && (
+        <>
+          <s>{priceText(list)}</s>{" "}
+        </>
+      )}
+      {priceText(cents)} · free shipping
+    </span>
+  );
+}
+
+/** How the school box works right now, in the words that matter before paying. */
+function BoxStatus({ box }: { box: BoxProgress }) {
+  const left = BOX_MIN_UNITS - box.units;
+  const full = box.stage === "closing";
+  return (
+    <div className="sc-boxstatus">
+      <div className="sc-progress" role="img" aria-label={`${box.units} of ${BOX_MIN_UNITS} in`}>
+        <div className="sc-progress__fill" style={{ width: `${Math.min(100, (box.units / BOX_MIN_UNITS) * 100)}%` }} />
+      </div>
+      <p>
+        <strong>{full ? `it's full, ${box.units} in` : `${box.units} of ${BOX_MIN_UNITS} in`}</strong>
+        {full && box.at ? `. join before ${closeTime(box.at)}, then it ships.` : `. ${left} more and it ships to your host.`}
+      </p>
+      {!full && <p>{`you pay now. if it doesn't fill ${box.at ? `by ${closeTime(box.at)}` : `in ${BOX_MAX_WAIT_DAYS} days`}, you get all your money back.`}</p>}
+    </div>
+  );
+}
 
 /**
  * School box / Ship to me. With one option there's nothing to pick, so it just
@@ -38,7 +72,6 @@ function DeliveryChoice({
   error,
   prices,
   school,
-  boxCloses,
   onPick,
 }: {
   options: Delivery[];
@@ -47,15 +80,17 @@ function DeliveryChoice({
   /** The buy form tracks the pick for its total. */
   onPick?: (d: Delivery) => void;
   school?: string | null;
-  boxCloses?: string | null;
   /** Only passed once the store is open. */
-  prices?: Record<Delivery, string>;
+  prices?: Record<Delivery, number>;
 }) {
   if (options.length === 1) {
     const only = options[0];
-    // Buy flow: "Ship to me · $19.99 · free shipping". Reservations: no price.
+    // Buy flow: "Ship to me", price, free shipping. Reservations: no price.
     return prices ? (
-      <p className="sc-delivery__only sc-delivery__only--priced">{`${VARIANT_TITLES[only]} · ${prices[only]}`}</p>
+      <div className="sc-delivery__only sc-delivery__only--priced">
+        {VARIANT_TITLES[only]}
+        <Price cents={prices[only]} />
+      </div>
     ) : (
       <p className="sc-hint sc-delivery__only">{`${VARIANT_TITLES[only]}: ${HINTS[only]}.`}</p>
     );
@@ -69,8 +104,8 @@ function DeliveryChoice({
             <input type="radio" name="delivery" value={d} defaultChecked={picked === d} onChange={() => onPick?.(d)} required />
             <span>
               <strong>{d === "box" && prices && school ? `School box · ${school}` : VARIANT_TITLES[d]}</strong>
-              <small>{d === "box" && boxCloses ? `${HINTS[d]} · order by ${closeDay(boxCloses)}` : HINTS[d]}</small>
-              {prices && <span className="sc-delivery__price">{prices[d]}</span>}
+              <small>{HINTS[d]}</small>
+              {prices && <Price cents={prices[d]} />}
             </span>
           </label>
         ))}
@@ -145,7 +180,7 @@ const checkoutInitial: CheckoutState = { status: "idle" };
  * offered) + quantity 1-MAX_QUANTITY → total → Shopify checkout via the
  * existing cart permalink, with the host link as a hidden field.
  */
-export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: Record<Delivery, string>; won?: boolean }) {
+export function BuyForm({ visit, won = false }: { visit: Visit; won?: boolean }) {
   const [state, action, pending] = useActionState(startCheckout, checkoutInitial);
   const [qty, setQty] = useState(1);
   const [picked, setPicked] = useState<Delivery>(visit.options[0]);
@@ -157,11 +192,10 @@ export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: 
     : won
       ? { name: GAME_CODE, percent: GAME_CODE_OFF_PERCENT, cents: GAME_CODE_OFF_CENTS }
       : null;
-  const off = code && picked === "alone" ? code.cents : 0;
-  const unit = UNIT_PRICE_CENTS[picked] - off;
-  const total = priceText(unit * qty);
-  const fullTotal = priceText(UNIT_PRICE_CENTS[picked] * qty);
-  const saved = priceText(off * qty);
+  const each: Record<Delivery, number> = { box: UNIT_PRICE_CENTS.box, alone: UNIT_PRICE_CENTS.alone - (code?.cents ?? 0) };
+  const total = priceText(each[picked] * qty);
+  const fullTotal = priceText(UNIT_PRICE_CENTS.alone * qty);
+  const savedCents = (UNIT_PRICE_CENTS.alone - each[picked]) * qty;
   const clamp = (n: number) => Math.min(MAX_QUANTITY, Math.max(1, Math.round(n) || 1));
 
   return (
@@ -171,12 +205,11 @@ export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: 
       <DeliveryChoice
         options={visit.options}
         picked={picked}
-        prices={code ? { ...prices, alone: `${priceText(UNIT_PRICE_CENTS.alone - code.cents)} · free shipping` } : prices}
+        prices={each}
         school={visit.school}
-        boxCloses={visit.boxCloses} onPick={setPicked} />
-      {picked === "box" && (
-        <p className="sc-hint">you pay now. everyone&apos;s comes in one box to your host, and they hand you yours before the game.</p>
-      )}
+        onPick={setPicked}
+      />
+      {picked === "box" && visit.box && <BoxStatus box={visit.box} />}
       <div className="sc-field-group">
         <label className="sc-label" htmlFor="quantity">
           How many?
@@ -208,15 +241,15 @@ export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: 
           </button>
         </div>
       </div>
-      {off > 0 && code && (
+      {code && picked === "alone" && (
         <p className="sc-codeline">
-          code <strong>{code.name}</strong> applied · {code.percent}% off · you save {saved}
+          code <strong>{code.name}</strong> applied · {code.percent}% off · you save {priceText(savedCents)}
         </p>
       )}
       <p className="sc-total" aria-live="polite">
         <span>Total</span>
         <span className="sc-total__amount">
-          {off > 0 && <s className="sc-total__was">{fullTotal}</s>}
+          {savedCents > 0 && <s className="sc-total__was">{fullTotal}</s>}
           <strong>{total}</strong>
         </span>
       </p>
@@ -225,7 +258,11 @@ export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: 
           {state.message}
         </p>
       )}
-      <p className="sc-drop">{FIRST_DROP_NOTE}</p>
+      <p className="sc-drop">
+        {picked === "box" ? "free shipping. you pick it up from your host." : "free shipping, straight to you."}
+        <br />
+        {FIRST_DROP_NOTE}
+      </p>
       <button className="sc-btn sc-btn--wide sc-buynow sc-buynow--checkout" type="submit" disabled={pending}>
         {pending ? "One sec…" : `Checkout · ${total}`}
       </button>

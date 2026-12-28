@@ -23,7 +23,7 @@ export async function loadBuyerView(shopifyOrderId: string): Promise<BuyerView |
     order.box_id
       ? db.from("boxes").select("status, opened_at, filled_at, shipped_at, delivered_at").eq("id", order.box_id).maybeSingle()
       : null,
-    order.host_id ? db.from("hosts").select("name, game_starts_at").eq("id", order.host_id).maybeSingle() : null,
+    order.host_id ? db.from("hosts").select("name").eq("id", order.host_id).maybeSingle() : null,
   ]);
   if (box?.error) throw box.error;
   if (host?.error) throw host.error;

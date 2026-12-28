@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin, signIn, signOut } from "@/lib/admin-auth";
 import { syncRepCode } from "@/lib/host-codes";
-import { optionalInstagram } from "@/lib/launch";
+import { normalizeSchool, optionalInstagram } from "@/lib/launch";
 import {
   createRep,
   deleteRep,
@@ -16,7 +16,6 @@ import {
   slugAfterCodeChange,
   uniqueClash,
 } from "@/lib/reps";
-import { parseBoxForm } from "@/lib/school-box";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const UNIQUE_VIOLATION = "23505";
@@ -131,15 +130,12 @@ export async function codeIsInShopify(hostId: string) {
 
 export type BoxFormState = { message: string | null };
 
-/** Turn on a rep's School box (or change its school / game date). */
+/** Offer a rep a School box (or fix the school's name). Buyers see it once the rep accepts on their page. */
 export async function turnBoxOn(hostId: string, _prev: BoxFormState, fd: FormData): Promise<BoxFormState> {
   await requireAdmin();
-  const parsed = parseBoxForm(text(fd, "school"), text(fd, "game"), new Date());
-  if (!parsed.ok) return { message: parsed.message };
-  const { error } = await createAdminClient()
-    .from("hosts")
-    .update({ boxes_enabled: true, school: parsed.school, game_starts_at: parsed.gameStartsAt })
-    .eq("id", hostId);
+  const school = normalizeSchool(text(fd, "school"));
+  if (!school || school.length > 120) return { message: "Add the school's name." };
+  const { error } = await createAdminClient().from("hosts").update({ boxes_enabled: true, school }).eq("id", hostId);
   if (error) throw error;
   done();
   return { message: null };
@@ -153,16 +149,14 @@ export async function turnBoxOff(hostId: string) {
   done();
 }
 
-/** The box went out: it's closed for good, and no more orders join it. */
+/** The box went out. The rep's next order starts a new one. */
 export async function markBoxShipped(boxId: string) {
   await requireAdmin();
-  const db = createAdminClient();
-  const box = await db.from("boxes").select("host_id").eq("id", boxId).eq("status", "open").maybeSingle();
-  if (box.error) throw box.error;
-  if (!box.data) return;
-  const off = await db.from("hosts").update({ boxes_enabled: false }).eq("id", box.data.host_id);
-  if (off.error) throw off.error;
-  const { error } = await db.from("boxes").update({ status: "shipped", shipped_at: new Date().toISOString() }).eq("id", boxId);
+  const { error } = await createAdminClient()
+    .from("boxes")
+    .update({ status: "shipped", shipped_at: new Date().toISOString() })
+    .eq("id", boxId)
+    .eq("status", "open");
   if (error) throw error;
   done();
 }

@@ -8,7 +8,7 @@ import {
   deliveryOptions,
   isSoldOut,
   parseQuantity,
-  priceLines,
+  PRICE_LINE,
   priceText,
   productJsonUrl,
   readStoreConfig,
@@ -25,26 +25,11 @@ describe("boxes flag", () => {
   });
 });
 
-const NOW = new Date("2026-12-28T20:00:00Z");
-const GAME = "2027-01-18T20:00:00.000Z";
-const on = { boxes_enabled: true, game_starts_at: GAME };
-const off = { boxes_enabled: false, game_starts_at: GAME };
-
 describe("store", () => {
-  it("boxes off: Ship to me only, whatever the host's boxes setting", () => {
-    expect(deliveryOptions(null, false)).toEqual(["alone"]);
-    expect(deliveryOptions(on, false, NOW)).toEqual(["alone"]);
-    expect(deliveryOptions(off, false, NOW)).toEqual(["alone"]);
-  });
-
-  it("boxes live: School box only through a host link whose boxes are on", () => {
-    expect(deliveryOptions(null, true)).toEqual(["alone"]);
-    expect(deliveryOptions(on, true, NOW)).toEqual(["box", "alone"]);
-    expect(deliveryOptions(off, true, NOW)).toEqual(["alone"]);
-    // no game date, or 7 days before it has come: closed
-    expect(deliveryOptions({ boxes_enabled: true, game_starts_at: null }, true, NOW)).toEqual(["alone"]);
-    expect(deliveryOptions(on, true, new Date("2027-01-11T19:59:00Z"))).toEqual(["box", "alone"]);
-    expect(deliveryOptions(on, true, new Date("2027-01-11T20:00:00Z"))).toEqual(["alone"]);
+  it("School box only while the rep's box takes orders", () => {
+    expect(deliveryOptions(true, true)).toEqual(["box", "alone"]);
+    expect(deliveryOptions(false, true)).toEqual(["alone"]);
+    expect(deliveryOptions(true, false)).toEqual(["alone"]);
   });
 
   it("boxes off: only the Ship to me variant is needed or used", () => {
@@ -109,8 +94,7 @@ describe("store", () => {
   });
 
   it("prices: Ship to me $19.99 with free shipping", () => {
-    expect(priceLines().alone).toBe("$19.99 · free shipping");
-    expect(priceLines().box).toBe("$14.99 · normally $19.99");
+    expect(PRICE_LINE).toBe("$19.99 · free shipping");
     expect(priceText(1500)).toBe("$15");
   });
 

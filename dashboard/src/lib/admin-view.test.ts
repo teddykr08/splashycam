@@ -69,15 +69,15 @@ const order = (over: Partial<AdminOrder>): AdminOrder => ({
 });
 
 describe("ship queue", () => {
-  it("open box past its ship time is ready; a newer one is filling", () => {
+  it("a box 48h past full is ready; a newer one is filling", () => {
     const q = buildShipQueue(
       [host({})],
-      [box({ id: "old" }), box({ id: "new", opened_at: "2027-03-19T00:00:00Z" })],
+      [box({ id: "old", filled_at: "2027-03-16T00:00:00Z" }), box({ id: "new", opened_at: "2027-03-19T00:00:00Z" })],
       [order({ id: "a", box_id: "old", units: 2 }), order({ id: "b", box_id: "old" }), order({ id: "c", box_id: "new" })],
       now,
     );
     expect(q.readyBoxes.map((r) => [r.box.id, r.orders, r.units])).toEqual([["old", 2, 3]]);
-    expect(q.fillingBoxes.map((r) => [r.box.id, r.shipsAt])).toEqual([["new", "2027-03-22T00:00:00.000Z"]]);
+    expect(q.fillingBoxes.map((r) => [r.box.id, r.shipsAt])).toEqual([["new", "2027-03-29T00:00:00.000Z"]]);
   });
 
   it("shipped boxes without delivered_at are in transit", () => {

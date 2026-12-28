@@ -43,7 +43,7 @@ function statusLine(v: BuyerView): string {
     case "cancelled":
       return "This order was cancelled.";
     case "box_filling":
-      return v.shipsBy ? `Your school box ships to ${host} by ${day(v.shipsBy)}.` : `Your school box ships to ${host} soon.`;
+      return v.shipsBy ? `Your school box is full. It ships to ${host} after ${day(v.shipsBy)}.` : "Your school box is still filling up. It ships once 3 are in.";
     case "box_on_the_way":
       return `Your school box is on its way to ${host}.`;
     case "at_host":

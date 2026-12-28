@@ -9,8 +9,8 @@ import { codeIsInShopify, logout, markBoxShipped, markPaid, setCode, setInstagra
 import { isAdmin } from "@/lib/admin-auth";
 import { hostCodesLive } from "@/lib/flags";
 import { loadRepRows, repLink, type RepRow } from "@/lib/reps";
-import { boxTakingOrders, SHOP_TIME_ZONE, shopDate } from "@/lib/rules";
-import { loadOpenBoxes, type BoxView } from "@/lib/school-box";
+import { BOX_MIN_UNITS, boxReady, SHOP_TIME_ZONE } from "@/lib/rules";
+import { loadBoxes, type BoxView } from "@/lib/school-box";
 import { priceText } from "@/lib/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -36,7 +36,7 @@ async function Admin() {
   const db = createAdminClient();
   const [rows, boxes, applications, reservations, waitlist] = await Promise.all([
     loadRepRows(db),
-    loadOpenBoxes(db),
+    loadBoxes(db),
     db
       .from("host_applications")
       .select("id, name, instagram, email, school, player_count, game_starts_on, game_ends_on, created_at")
@@ -140,7 +140,15 @@ async function Admin() {
   );
 }
 
-/** Open school boxes: who's in, when it closes, and the button for when it ships. */
+const STAGE: Record<BoxView["stage"], (b: BoxView) => string> = {
+  filling: (b) => `filling · ${BOX_MIN_UNITS - b.units} more needed · refund if not full by ${when(b.at!)}`,
+  closing: (b) => `full · more can join until ${when(b.at!)} · don't ship yet`,
+  closed: () => "READY TO SHIP",
+  refund: () => "DIDN'T FILL: cancel and refund each order in Shopify, and it clears itself",
+  shipped: (b) => (b.arrived ? "arrived · they're handing them out" : "shipped · waiting for them to say it's here"),
+};
+
+/** School boxes that need something: who's in, where it goes, and what to do next. */
 function Boxes({ boxes }: { boxes: BoxView[] }) {
   return (
     <section className="sc-admin__section">
@@ -149,24 +157,28 @@ function Boxes({ boxes }: { boxes: BoxView[] }) {
       {boxes.map((b) => (
         <div key={b.id}>
           <h3>
-            {b.school ?? "No school"} · {b.code}
+            {b.school ?? "No school"} · {b.code} · {b.units} to pack
           </h3>
           <p className="sc-admin__line">
-            {b.units} to pack · {b.orders.length} orders{b.full ? "" : " (goal is 5)"} · rep earns {priceText(b.cutCents)}
-            {b.closesAt && ` · closes ${when(b.closesAt)}`}
+            <strong>{STAGE[b.stage](b)}</strong>
           </p>
+          <p className="sc-admin__line">rep earns {priceText(b.cutCents)}</p>
+          <p className="sc-admin__line">ship to: {b.address.join(", ")}</p>
           <ul>
             {b.orders.map((o) => (
               <li key={o.id}>
-                {o.buyer_name} × {o.units}
+                {o.name} × {o.units} · {o.email}
+                {o.handedOut && " · ✓ handed out"}
               </li>
             ))}
           </ul>
-          <form action={markBoxShipped.bind(null, b.id)}>
-            <button className="sc-btn sc-admin__pay" type="submit">
-              mark shipped
-            </button>
-          </form>
+          {b.stage === "closed" && (
+            <form action={markBoxShipped.bind(null, b.id)}>
+              <button className="sc-btn sc-admin__pay" type="submit">
+                mark shipped
+              </button>
+            </form>
+          )}
         </div>
       ))}
     </section>
@@ -260,14 +272,13 @@ function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
               </td>
               <td>
                 <BoxForm
-                  key={`box-${r.boxes_enabled}-${r.school}-${r.game_starts_at}`}
+                  key={`box-${r.boxes_enabled}-${r.school}`}
                   hostId={r.id}
                   on={r.boxes_enabled}
                   school={r.school}
-                  gameDate={r.game_starts_at ? shopDate(new Date(r.game_starts_at)) : null}
                 />
                 {r.boxes_enabled && (
-                  <span className="sc-admin__small">{boxTakingOrders(r, new Date()) ? "on, closes 7 days before the game" : "closed: the date has passed"}</span>
+                  <span className="sc-admin__small">{boxReady(r) ? "on, buyers can see it" : "waiting for them to accept on their page"}</span>
                 )}
               </td>
               <td>{r.link_visits}</td>

@@ -29,7 +29,7 @@ const FAQ: { q: string; a: string }[] = [
   { q: "how do i get paid?", a: "you get 12.5% of every one sold through your code or link. your dashboard shows what you've earned." },
   {
     q: "what's a school box?",
-    a: "your players pay $14.99 instead of $19.99 and you earn $5 each instead of $2.50. we ship them all to you in one box and you hand them out. make your code first, then DM us the day your game starts and we'll turn it on.",
+    a: "your players pay $14.99 instead of $19.99 and you earn $5 each instead of $2.50. once 3 people are in, we ship them all to you in one box, free, and you hand them out. make your code first, then DM us and we'll turn it on.",
   },
   { q: "is it out yet?", a: "yes, your people can order now." },
   { q: "our game already started, can i still join?", a: "yes." },

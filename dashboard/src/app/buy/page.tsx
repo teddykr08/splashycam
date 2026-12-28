@@ -6,7 +6,6 @@ import { CodeForm } from "../_components/CodeForm";
 import { Questions } from "../_components/Questions";
 import { Spin360 } from "../_components/Spin360";
 import { GAME_CODE } from "@/lib/attribution";
-import { priceLines } from "@/lib/store";
 import { firstParam, getStorefront } from "@/lib/storefront";
 
 export const metadata: Metadata = {
@@ -54,7 +53,7 @@ async function BuyPanel({ searchParams }: { searchParams: PageProps<"/buy">["sea
       <>
         {!visit.hostCode && <CodeForm tried={won ? null : typed} />}
         {/* keyed so a newly applied code starts the form fresh */}
-        <BuyForm key={visit.hostCode ?? "none"} visit={visit} prices={priceLines()} won={won} />
+        <BuyForm key={visit.hostCode ?? "none"} visit={visit} won={won} />
       </>
     );
   }
