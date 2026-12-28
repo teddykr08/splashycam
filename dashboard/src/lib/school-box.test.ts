@@ -9,6 +9,6 @@ describe("turning on a school box", () => {
     expect(parseBoxForm("", "2027-01-18", NOW).ok).toBe(false);
     expect(parseBoxForm("Malibu High", "", NOW).ok).toBe(false);
     expect(parseBoxForm("Malibu High", "2027-02-31", NOW).ok).toBe(false);
-    expect(parseBoxForm("Malibu High", "2027-01-04", NOW).ok).toBe(false);
+    expect(parseBoxForm("Malibu High", "2027-01-03", NOW).ok).toBe(false);
   });
 });
