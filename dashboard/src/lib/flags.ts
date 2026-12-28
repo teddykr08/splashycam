@@ -4,12 +4,11 @@
  */
 
 /**
- * School boxes. Off for launch: only Ship to me is offered anywhere, School box
- * orders that slip through ship alone (flag "boxes_not_live"), and box copy is
- * hidden. All the box code stays in place; set BOXES_LIVE=true to bring it back.
+ * School boxes. On since 2026-12-28, but a box still only shows for a rep whose
+ * box is turned on in /admin. BOXES_LIVE=false hides every box.
  */
 export function boxesLive(env: Record<string, string | undefined> = process.env): boolean {
-  return env.BOXES_LIVE?.trim().toLowerCase() === "true";
+  return env.BOXES_LIVE?.trim().toLowerCase() !== "false";
 }
 
 /**

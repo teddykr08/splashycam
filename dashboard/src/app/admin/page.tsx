@@ -3,13 +3,14 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AddRepForm } from "./AddRepForm";
+import { BoxForm } from "./BoxForm";
 import { DeleteRep } from "./DeleteRep";
-import { logout, markPaid, setCode, setInstagram, setSlug } from "./actions";
+import { codeIsInShopify, logout, markBoxShipped, markPaid, setCode, setInstagram, setSlug } from "./actions";
 import { isAdmin } from "@/lib/admin-auth";
 import { hostCodesLive } from "@/lib/flags";
-import { shopifyCodesConfigured } from "@/lib/host-codes";
 import { loadRepRows, repLink, type RepRow } from "@/lib/reps";
-import { SHOP_TIME_ZONE } from "@/lib/rules";
+import { boxTakingOrders, SHOP_TIME_ZONE, shopDate } from "@/lib/rules";
+import { loadOpenBoxes, type BoxView } from "@/lib/school-box";
 import { priceText } from "@/lib/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -33,8 +34,9 @@ async function Admin() {
   if (!(await isAdmin())) redirect("/admin/login");
   await connection(); // always fresh
   const db = createAdminClient();
-  const [rows, applications, reservations, waitlist] = await Promise.all([
+  const [rows, boxes, applications, reservations, waitlist] = await Promise.all([
     loadRepRows(db),
+    loadOpenBoxes(db),
     db
       .from("host_applications")
       .select("id, name, instagram, email, school, player_count, game_starts_on, game_ends_on, created_at")
@@ -59,7 +61,8 @@ async function Admin() {
         </form>
       </div>
       <AddRepForm />
-      <RepTable rows={rows} codesLive={hostCodesLive() && shopifyCodesConfigured()} />
+      <RepTable rows={rows} codesLive={hostCodesLive()} />
+      <Boxes boxes={boxes} />
 
       <section className="sc-admin__section">
         <h2>Rep applications ({applications.data?.length ?? 0})</h2>
@@ -137,6 +140,39 @@ async function Admin() {
   );
 }
 
+/** Open school boxes: who's in, when it closes, and the button for when it ships. */
+function Boxes({ boxes }: { boxes: BoxView[] }) {
+  return (
+    <section className="sc-admin__section">
+      <h2>School boxes ({boxes.length})</h2>
+      {boxes.length === 0 && <p className="sc-admin__line">None yet. A box shows here after its first order.</p>}
+      {boxes.map((b) => (
+        <div key={b.id}>
+          <h3>
+            {b.school ?? "No school"} · {b.code}
+          </h3>
+          <p className="sc-admin__line">
+            {b.units} to pack · {b.orders.length} orders{b.full ? "" : " (goal is 5)"} · rep earns {priceText(b.cutCents)}
+            {b.closesAt && ` · closes ${when(b.closesAt)}`}
+          </p>
+          <ul>
+            {b.orders.map((o) => (
+              <li key={o.id}>
+                {o.buyer_name} × {o.units}
+              </li>
+            ))}
+          </ul>
+          <form action={markBoxShipped.bind(null, b.id)}>
+            <button className="sc-btn sc-admin__pay" type="submit">
+              mark shipped
+            </button>
+          </form>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /** One editable cell: the value in an input and a save link. Keyed by value so it shows saved changes (e.g. a slug that followed the code). */
 function InlineEdit({
   action,
@@ -186,6 +222,7 @@ function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
             <th>Code</th>
             <th>Slug</th>
             <th>Instagram</th>
+            <th>School box</th>
             <th>Visits</th>
             <th>Orders via link</th>
             <th>Orders via code</th>
@@ -202,7 +239,12 @@ function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
               <td>
                 <InlineEdit key={`code-${r.discount_code}`} action={setCode.bind(null, r.id)} name="code" value={r.discount_code} label="Code" />
                 {codesLive && r.discount_code && !r.shopify_discount_id && (
-                  <span className="sc-admin__small sc-error">not in Shopify yet (save to retry)</span>
+                  <form action={codeIsInShopify.bind(null, r.id)}>
+                    <span className="sc-admin__small sc-error">not in Shopify, so it takes nothing off yet</span>{" "}
+                    <button className="sc-admin__link" type="submit">
+                      i made it in Shopify
+                    </button>
+                  </form>
                 )}
               </td>
               <td>
@@ -215,6 +257,18 @@ function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
               </td>
               <td>
                 <InlineEdit key={`ig-${r.instagram}`} action={setInstagram.bind(null, r.id)} name="instagram" value={r.instagram} label="Instagram" optional />
+              </td>
+              <td>
+                <BoxForm
+                  key={`box-${r.boxes_enabled}-${r.school}-${r.game_starts_at}`}
+                  hostId={r.id}
+                  on={r.boxes_enabled}
+                  school={r.school}
+                  gameDate={r.game_starts_at ? shopDate(new Date(r.game_starts_at)) : null}
+                />
+                {r.boxes_enabled && (
+                  <span className="sc-admin__small">{boxTakingOrders(r, new Date()) ? "on, closes 7 days before the game" : "closed: the date has passed"}</span>
+                )}
               </td>
               <td>{r.link_visits}</td>
               <td>{r.viaLink}</td>

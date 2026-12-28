@@ -9,10 +9,10 @@
  *   SHOPIFY_VARIANT_SHIP_TO_ME=<id>   numeric variant id of "Ship to me" (required)
  *   SHOPIFY_PRODUCT_HANDLE=<handle>   product handle, for the sold-out check
  *   SHOPIFY_STORE_DOMAIN=<domain>     optional, default nki1un-ai.myshopify.com
- *   BOXES_LIVE=true                   brings School box back (flags.ts); then
- *   SHOPIFY_VARIANT_SCHOOL_BOX=<id>   is required too
+ *   BOXES_LIVE=false                  hides every School box (flags.ts)
+ *   SHOPIFY_VARIANT_SCHOOL_BOX=<id>   optional, default DEFAULT_BOX_VARIANT
  */
-import { UNIT_PRICE_CENTS, type Delivery } from "./rules";
+import { boxTakingOrders, UNIT_PRICE_CENTS, type Delivery } from "./rules";
 import { HOST_ATTRIBUTE } from "./variants";
 
 export const MAX_QUANTITY = 10;
@@ -20,18 +20,25 @@ export const MAX_QUANTITY = 10;
 export const FIRST_DROP_NOTE = "first drop is limited";
 export const DEFAULT_STORE_DOMAIN = "nki1un-ai.myshopify.com";
 
+/**
+ * The $14.99 "School box" variant. Its own unlisted Shopify product (no shipping
+ * address asked), so rep codes and SCOPE10 can't stack on the box price.
+ */
+export const DEFAULT_BOX_VARIANT = "69938553684197";
+
 export interface HostForLink {
   code: string;
   school: string | null;
   boxes_enabled: boolean;
+  game_starts_at: string | null;
 }
 
 /**
- * School box only while boxes are live, through a host link, and only if that
- * host hands out boxes. Everyone else gets Ship to me.
+ * School box only while boxes are live, through a host link, and only while that
+ * host's box takes orders. Everyone else gets Ship to me.
  */
-export function deliveryOptions(host: Pick<HostForLink, "boxes_enabled"> | null, boxesLive: boolean): Delivery[] {
-  return boxesLive && host?.boxes_enabled ? ["box", "alone"] : ["alone"];
+export function deliveryOptions(host: Pick<HostForLink, "boxes_enabled" | "game_starts_at"> | null, boxesLive: boolean, now = new Date()): Delivery[] {
+  return boxesLive && host && boxTakingOrders(host, now) ? ["box", "alone"] : ["alone"];
 }
 
 /** A whole number from 1 to MAX_QUANTITY, or null. */
@@ -59,7 +66,7 @@ const isId = (s: string) => /^\d+$/.test(s);
 export function readStoreConfig(env: Record<string, string | undefined>, boxesLive: boolean): StoreConfig | null {
   if (env.STORE_OPEN?.trim().toLowerCase() !== "true") return null;
   const alone = env.SHOPIFY_VARIANT_SHIP_TO_ME?.trim() ?? "";
-  const box = env.SHOPIFY_VARIANT_SCHOOL_BOX?.trim() ?? "";
+  const box = env.SHOPIFY_VARIANT_SCHOOL_BOX?.trim() || DEFAULT_BOX_VARIANT;
   if (!isId(alone)) {
     console.error("[store] STORE_OPEN is on but SHOPIFY_VARIANT_SHIP_TO_ME isn't a numeric variant id");
     return null;
@@ -79,7 +86,7 @@ export function readStoreConfig(env: Record<string, string | undefined>, boxesLi
 
 /**
  * https://<domain>/cart/<variantId>:<quantity>?discount=<CODE>&attributes[host]=<HOST>
- * Shopify builds a cart with that line, applies the rep's discount code, sets the
+ * Shopify builds a cart with that line, applies the rep's discount code (Ship to me only), sets the
  * "host" cart attribute (which the order webhook reads from note_attributes) and
  * goes straight to checkout.
  */
@@ -93,7 +100,7 @@ export function cartPermalink(
   const variant = config.variants[delivery];
   if (!variant) throw new Error(`No variant configured for ${delivery}`);
   const url = new URL(`https://${config.domain}/cart/${variant}:${quantity}`);
-  if (discountCode) url.searchParams.set("discount", discountCode);
+  if (discountCode && delivery === "alone") url.searchParams.set("discount", discountCode);
   if (hostCode) url.searchParams.set(`attributes[${HOST_ATTRIBUTE}]`, hostCode);
   return url.toString();
 }
@@ -128,7 +135,7 @@ export function priceText(cents: number): string {
 export function priceLines(): Record<Delivery, string> {
   const saving = UNIT_PRICE_CENTS.alone - UNIT_PRICE_CENTS.box;
   return {
-    box: `${priceText(UNIT_PRICE_CENTS.box)} · save ${priceText(saving)} by ordering through your school`,
+    box: `${priceText(UNIT_PRICE_CENTS.box)} · save ${priceText(saving)}`,
     alone: `${priceText(UNIT_PRICE_CENTS.alone)} · free shipping`,
   };
 }

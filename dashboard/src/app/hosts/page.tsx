@@ -27,7 +27,7 @@ const FAQ: { q: string; a: string }[] = [
     a: "share your link with your players however you want (story, post, group chat). how much you share is up to you.",
   },
   { q: "how do i get paid?", a: "you get 12.5% of every one sold through your code or link. your dashboard shows what you've earned." },
-  { q: "when does it launch?", a: "january." },
+  { q: "is it out yet?", a: "yes, your people can order now." },
   { q: "our game already started, can i still join?", a: "yes." },
 ];
 

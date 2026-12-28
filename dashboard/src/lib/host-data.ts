@@ -37,12 +37,12 @@ export async function findHostByToken(token: string): Promise<DashboardHost | nu
 }
 
 /** The host behind a ?host= code on "/", or null for a missing/unknown code. */
-export async function findHostByCode(raw: unknown): Promise<(HostForLink & { id: string; discount_code: string | null }) | null> {
+export async function findHostByCode(raw: unknown): Promise<(HostForLink & { id: string; discount_code: string | null; shopify_discount_id: string | null }) | null> {
   const code = parseHostCode(raw);
   if (!code) return null;
   const { data, error } = await createAdminClient()
     .from("hosts")
-    .select("id, code, school, boxes_enabled, discount_code")
+    .select("id, code, school, boxes_enabled, game_starts_at, discount_code, shopify_discount_id")
     .eq("code", code)
     .maybeSingle();
   if (error) throw error;
@@ -87,7 +87,7 @@ export async function loadHostDashboard(
     host,
     dashboard: buildHostDashboard(host, orders.data ?? [], boxes.data ?? [], payouts.data ?? [], new Date()),
     reservations,
-    // Same numbers as /admin: units × $2.50 (cancelled orders excluded), and payouts.
+    // Same numbers as /admin: what each unit earns (cancelled orders excluded), and payouts.
     money: (({ owedCents, paidCents }) => ({ owedCents, paidCents }))(
       buildRepRows([{ id: host.id } as RepHost], orders.data ?? [], payouts.data ?? [])[0],
     ),

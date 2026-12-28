@@ -32,6 +32,10 @@ export function fakeDb(tables: Record<string, Row[]>, rpcs: Record<string, Rpc> 
       this.filters.push((r) => r[col] === v);
       return this;
     }
+    neq(col: string, v: unknown) {
+      this.filters.push((r) => r[col] !== v);
+      return this;
+    }
     in(col: string, vs: unknown[]) {
       this.filters.push((r) => vs.includes(r[col]));
       return this;

@@ -9,6 +9,7 @@ import type { Visit } from "@/app/_components/OrderForms";
 import { boxesLive, hostCodesLive } from "./flags";
 import { findHostByCode } from "./host-data";
 import { checkSoldOut } from "./inventory";
+import { boxClosesAt } from "./rules";
 import { deliveryOptions, readStoreConfig } from "./store";
 
 export type StoreState = "open" | "soldout" | "closed";
@@ -22,12 +23,15 @@ export const getStorefront = cache(async (rawHost: string | undefined): Promise<
     console.error("[storefront host lookup]", error);
   }
   const live = boxesLive();
+  const options = deliveryOptions(host, live);
   const visit: Visit = {
     hostCode: host?.code ?? null,
     school: host?.school ?? null,
-    options: deliveryOptions(host, live),
-    // The rep's code rides along to checkout only while HOST_CODES is on.
-    discountCode: hostCodesLive() ? (host?.discount_code ?? null) : null,
+    options,
+    boxCloses: options.includes("box") ? (boxClosesAt(host!.game_starts_at)?.toISOString() ?? null) : null,
+    // The rep's code rides along to checkout only while HOST_CODES is on, and only once
+    // it exists in Shopify: otherwise the page would promise a price checkout doesn't give.
+    discountCode: hostCodesLive() && host?.shopify_discount_id ? (host?.discount_code ?? null) : null,
   };
 
   const store = readStoreConfig(process.env, live);

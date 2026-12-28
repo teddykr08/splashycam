@@ -2,13 +2,13 @@
  * Simple rep tracking. A rep (a row in `hosts`) has a vanity link
  * splashycam.shop/<slug> and a Shopify discount code. An order counts for a rep
  * through their link (the "host" cart attribute) or their code, never twice
- * (attribution.ts). Each unit earns them HOST_CUT_CENTS.alone ($2.50); "mark
+ * (attribution.ts). Each unit earns them HOST_CUT_CENTS ($2.50, or $5 in a school box); "mark
  * paid" records a payout of whatever is still owed.
  */
 import { randomInt } from "node:crypto";
 import { makeHostCode } from "./admin-view";
 import { DISCOUNT_CODE, GAME_CODE } from "./attribution";
-import { HOST_CUT_CENTS, payoutWeekStart } from "./rules";
+import { HOST_CUT_CENTS, payoutWeekStart, type Shipping } from "./rules";
 import type { Db } from "./supabase/admin";
 
 export const SITE = "https://www.splashycam.shop";
@@ -156,10 +156,14 @@ export interface RepHost {
   instagram: string | null;
   shopify_discount_id: string | null;
   link_visits: number;
+  school: string | null;
+  boxes_enabled: boolean;
+  game_starts_at: string | null;
 }
 export interface RepOrder {
   host_id: string | null;
   units: number;
+  shipping: Shipping;
   status: string;
   attributed_by: string | null;
 }
@@ -185,7 +189,7 @@ export function buildRepRows(hosts: RepHost[], orders: RepOrder[], payouts: RepP
   return hosts.map((h) => {
     const mine = orders.filter((o) => o.host_id === h.id && o.status !== "cancelled");
     const units = mine.reduce((n, o) => n + o.units, 0);
-    const owedCents = units * HOST_CUT_CENTS.alone;
+    const owedCents = mine.reduce((n, o) => n + o.units * HOST_CUT_CENTS[o.shipping], 0);
     const paidCents = payouts.filter((p) => p.host_id === h.id).reduce((n, p) => n + p.amount_cents, 0);
     return {
       ...h,
@@ -203,9 +207,9 @@ export async function loadRepRows(db: Db): Promise<RepRow[]> {
   const [hosts, orders, payouts] = await Promise.all([
     db
       .from("hosts")
-      .select("id, discount_code, slug, slug_custom, instagram, shopify_discount_id, link_visits")
+      .select("id, discount_code, slug, slug_custom, instagram, shopify_discount_id, link_visits, school, boxes_enabled, game_starts_at")
       .order("created_at", { ascending: false }),
-    db.from("orders").select("host_id, units, status, attributed_by").not("host_id", "is", null),
+    db.from("orders").select("host_id, units, shipping, status, attributed_by").not("host_id", "is", null),
     db.from("payouts").select("host_id, amount_cents"),
   ]);
   for (const r of [hosts, orders, payouts]) if (r.error) throw r.error;
@@ -221,7 +225,7 @@ export async function loadRepRows(db: Db): Promise<RepRow[]> {
  */
 export async function recordPayout(db: Db, hostId: string, now: Date): Promise<{ paidCents: number }> {
   const [orders, payouts] = await Promise.all([
-    db.from("orders").select("host_id, units, status, attributed_by").eq("host_id", hostId),
+    db.from("orders").select("host_id, units, shipping, status, attributed_by").eq("host_id", hostId),
     db.from("payouts").select("id, host_id, amount_cents, week_start").eq("host_id", hostId),
   ]);
   if (orders.error) throw orders.error;

@@ -3,6 +3,7 @@ import { boxesLive } from "./flags";
 import {
   buyHref,
   cartPermalink,
+  DEFAULT_BOX_VARIANT,
   FIRST_DROP_NOTE,
   deliveryOptions,
   isSoldOut,
@@ -17,25 +18,33 @@ import { parseHostCode } from "./variants";
 const ENV = { STORE_OPEN: "true", SHOPIFY_VARIANT_SHIP_TO_ME: "222", SHOPIFY_PRODUCT_HANDLE: "splashy-cam" };
 
 describe("boxes flag", () => {
-  it("off unless BOXES_LIVE is exactly true", () => {
-    expect(boxesLive({})).toBe(false);
-    expect(boxesLive({ BOXES_LIVE: "false" })).toBe(false);
-    expect(boxesLive({ BOXES_LIVE: "1" })).toBe(false);
+  it("on unless BOXES_LIVE is false", () => {
+    expect(boxesLive({})).toBe(true);
+    expect(boxesLive({ BOXES_LIVE: " False " })).toBe(false);
     expect(boxesLive({ BOXES_LIVE: " TRUE " })).toBe(true);
   });
 });
 
+const NOW = new Date("2026-12-28T20:00:00Z");
+const GAME = "2027-01-18T20:00:00.000Z";
+const on = { boxes_enabled: true, game_starts_at: GAME };
+const off = { boxes_enabled: false, game_starts_at: GAME };
+
 describe("store", () => {
   it("boxes off: Ship to me only, whatever the host's boxes setting", () => {
     expect(deliveryOptions(null, false)).toEqual(["alone"]);
-    expect(deliveryOptions({ boxes_enabled: true }, false)).toEqual(["alone"]);
-    expect(deliveryOptions({ boxes_enabled: false }, false)).toEqual(["alone"]);
+    expect(deliveryOptions(on, false, NOW)).toEqual(["alone"]);
+    expect(deliveryOptions(off, false, NOW)).toEqual(["alone"]);
   });
 
   it("boxes live: School box only through a host link whose boxes are on", () => {
     expect(deliveryOptions(null, true)).toEqual(["alone"]);
-    expect(deliveryOptions({ boxes_enabled: true }, true)).toEqual(["box", "alone"]);
-    expect(deliveryOptions({ boxes_enabled: false }, true)).toEqual(["alone"]);
+    expect(deliveryOptions(on, true, NOW)).toEqual(["box", "alone"]);
+    expect(deliveryOptions(off, true, NOW)).toEqual(["alone"]);
+    // no game date, or 7 days before it has come: closed
+    expect(deliveryOptions({ boxes_enabled: true, game_starts_at: null }, true, NOW)).toEqual(["alone"]);
+    expect(deliveryOptions(on, true, new Date("2027-01-11T19:59:00Z"))).toEqual(["box", "alone"]);
+    expect(deliveryOptions(on, true, new Date("2027-01-11T20:00:00Z"))).toEqual(["alone"]);
   });
 
   it("boxes off: only the Ship to me variant is needed or used", () => {
@@ -51,8 +60,13 @@ describe("store", () => {
     });
   });
 
-  it("boxes live: the School box variant is required too", () => {
-    expect(readStoreConfig(ENV, true)).toBeNull();
+  it("boxes live: the School box variant has a default, and never takes a discount code", () => {
+    const config = readStoreConfig(ENV, true)!;
+    expect(config.variants).toEqual({ alone: "222", box: DEFAULT_BOX_VARIANT });
+    const url = new URL(cartPermalink(config, "box", 2, "ONT-7KX", "ONTARIO"));
+    expect(url.pathname).toBe(`/cart/${DEFAULT_BOX_VARIANT}:2`);
+    expect(url.searchParams.has("discount")).toBe(false);
+    expect(url.searchParams.get("attributes[host]")).toBe("ONT-7KX");
     expect(readStoreConfig({ ...ENV, SHOPIFY_VARIANT_SCHOOL_BOX: "111" }, true)?.variants).toEqual({ alone: "222", box: "111" });
   });
 
@@ -97,6 +111,7 @@ describe("store", () => {
 
   it("prices: Ship to me $19.99 with free shipping", () => {
     expect(priceLines().alone).toBe("$19.99 · free shipping");
+    expect(priceLines().box).toBe("$14.99 · save $5");
     expect(priceText(1500)).toBe("$15");
   });
 

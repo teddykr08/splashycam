@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { syncShopifyDiscount } from "./host-codes";
 import { recordOrder } from "./orders";
+import { loadOpenBoxes } from "./school-box";
 import {
   buildRepRows,
   createRep,
@@ -152,16 +153,44 @@ describe("rep table: attribution 3 ways, owed, mark paid", () => {
     expect(ava).toMatchObject({ units: 4, owedCents: 1000, paidCents: 1000, dueCents: 0 });
   });
 
-  it("cancelled orders don't count", () => {
+  it("cancelled orders don't count; box units earn $5", () => {
     const rows = buildRepRows(
-      [{ ...ONT } as RepHost],
+      [{ ...ONT } as unknown as RepHost],
       [
-        { host_id: "h1", units: 2, status: "charged", attributed_by: "link" },
-        { host_id: "h1", units: 5, status: "cancelled", attributed_by: "code" },
+        { host_id: "h1", units: 2, shipping: "alone", status: "charged", attributed_by: "link" },
+        { host_id: "h1", units: 5, shipping: "box", status: "cancelled", attributed_by: "code" },
+        { host_id: "h1", units: 3, shipping: "box", status: "charged", attributed_by: "link" },
       ],
       [],
     );
-    expect(rows[0]).toMatchObject({ units: 2, viaLink: 1, viaCodeOnly: 0, owedCents: 500 });
+    expect(rows[0]).toMatchObject({ units: 5, viaLink: 2, viaCodeOnly: 0, owedCents: 500 + 1500 });
+  });
+});
+
+describe("a school box order", () => {
+  it("joins the rep's box, earns $5, needs no address, and shows in /admin", async () => {
+    const tables: Record<string, Row[]> = {
+      hosts: [{ ...ONT, boxes_enabled: true, school: "Malibu High", game_starts_at: "2027-01-18T20:00:00.000Z" }],
+      orders: [],
+      boxes: [],
+      payouts: [],
+    };
+    const db = fakeDb(tables, {}, { defaults: { boxes: () => ({ status: "open", opened_at: "2026-12-28T20:00:00Z", filled_at: null }) } });
+    const boxOrder: ShopifyOrder = {
+      id: 77,
+      email: "sam@example.test",
+      total_line_items_price: "29.98",
+      current_subtotal_price: "29.98",
+      note_attributes: [{ name: "host", value: "ONT-7KX" }],
+      customer: { first_name: "Sam", last_name: "Buyer" },
+      line_items: [{ variant_title: "School box", quantity: 2 }],
+    };
+    expect(await recordOrder(db, parseOrder(boxOrder)!)).toMatchObject({ result: "recorded", shipping: "box", flag: null });
+    expect(tables.orders[0]).toMatchObject({ units: 2, host_cut_cents: 1000, ship_to: null, buyer_name: "Sam Buyer" });
+    expect((await loadRepRows(db))[0]).toMatchObject({ units: 2, owedCents: 1000 });
+    expect(await loadOpenBoxes(db)).toMatchObject([
+      { school: "Malibu High", units: 2, cutCents: 1000, closesAt: "2027-01-11T20:00:00.000Z", full: false, orders: [{ buyer_name: "Sam Buyer", units: 2 }] },
+    ]);
   });
 });
 

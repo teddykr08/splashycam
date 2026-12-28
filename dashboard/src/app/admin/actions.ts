@@ -16,6 +16,7 @@ import {
   slugAfterCodeChange,
   uniqueClash,
 } from "@/lib/reps";
+import { parseBoxForm } from "@/lib/school-box";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const UNIQUE_VIOLATION = "23505";
@@ -118,7 +119,55 @@ export async function setInstagram(hostId: string, fd: FormData) {
   done();
 }
 
-/** Records a payout of what the rep is owed right now (units × $2.50 − paid so far). */
+/** For a code made by hand in Shopify: say so, and the site starts using it. */
+export async function codeIsInShopify(hostId: string) {
+  await requireAdmin();
+  const { error } = await createAdminClient().from("hosts").update({ shopify_discount_id: "by-hand" }).eq("id", hostId).is("shopify_discount_id", null);
+  if (error) throw error;
+  done();
+}
+
+// ---------------------------------------------------------------- school box
+
+export type BoxFormState = { message: string | null };
+
+/** Turn on a rep's School box (or change its school / game date). */
+export async function turnBoxOn(hostId: string, _prev: BoxFormState, fd: FormData): Promise<BoxFormState> {
+  await requireAdmin();
+  const parsed = parseBoxForm(text(fd, "school"), text(fd, "game"), new Date());
+  if (!parsed.ok) return { message: parsed.message };
+  const { error } = await createAdminClient()
+    .from("hosts")
+    .update({ boxes_enabled: true, school: parsed.school, game_starts_at: parsed.gameStartsAt })
+    .eq("id", hostId);
+  if (error) throw error;
+  done();
+  return { message: null };
+}
+
+/** Stop taking box orders. Orders already in the box stay there until it ships. */
+export async function turnBoxOff(hostId: string) {
+  await requireAdmin();
+  const { error } = await createAdminClient().from("hosts").update({ boxes_enabled: false }).eq("id", hostId);
+  if (error) throw error;
+  done();
+}
+
+/** The box went out: it's closed for good, and no more orders join it. */
+export async function markBoxShipped(boxId: string) {
+  await requireAdmin();
+  const db = createAdminClient();
+  const box = await db.from("boxes").select("host_id").eq("id", boxId).eq("status", "open").maybeSingle();
+  if (box.error) throw box.error;
+  if (!box.data) return;
+  const off = await db.from("hosts").update({ boxes_enabled: false }).eq("id", box.data.host_id);
+  if (off.error) throw off.error;
+  const { error } = await db.from("boxes").update({ status: "shipped", shipped_at: new Date().toISOString() }).eq("id", boxId);
+  if (error) throw error;
+  done();
+}
+
+/** Records a payout of what the rep is owed right now (what each unit earned − paid so far). */
 export async function markPaid(hostId: string) {
   await requireAdmin();
   await recordPayout(createAdminClient(), hostId, new Date());

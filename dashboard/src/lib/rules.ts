@@ -5,11 +5,12 @@
  *
  * Money is integer cents.
  *
- * How it works (2026-11-22 rules):
- * - Two Shopify variants, one option "Delivery": "School box" $15/unit and
+ * How it works (box rules updated 2026-12-28):
+ * - Two Shopify products, one option "Delivery": "School box" $14.99/unit and
  *   "Ship to me" $19.99/unit (free shipping). Quantity is the number of units;
- *   no pack discounts. School boxes are off for launch (flags.boxesLive).
- * - Host cut: $3.50 per box unit, $2.50 per solo unit, only on orders with a host.
+ *   no pack discounts. A box is turned on per rep in /admin with a game date,
+ *   and takes orders until 7 days before it (boxClosesAt).
+ * - Host cut: $5 per box unit, $2.50 per solo unit, only on orders with a host.
  *   It's owed only once the unit counts as delivered (see unitStatus).
  * - Boxes: before the game, one box collects everything and ships 7 days before
  *   the start. During the game, a box ships 24h after its 5th order or 3 days
@@ -21,8 +22,8 @@
 
 // ---------------------------------------------------------------- prices
 
-export const UNIT_PRICE_CENTS = { box: 1500, alone: 1999 } as const;
-export const HOST_CUT_CENTS = { box: 350, alone: 250 } as const;
+export const UNIT_PRICE_CENTS = { box: 1499, alone: 1999 } as const;
+export const HOST_CUT_CENTS = { box: 500, alone: 250 } as const;
 /** The solo cut as shown to reps: 12.5% of the $19.99 Ship to me price ($2.50). */
 export const HOST_CUT_PERCENT = 12.5;
 
@@ -57,7 +58,7 @@ export function classifyOrder(
 }
 
 /**
- * Host cut for an order: $3.50 per box unit, $2.50 per solo unit, 0 without a host.
+ * Host cut for an order: $5 per box unit, $2.50 per solo unit, 0 without a host.
  * Based on how it ships: a box order with no host has no host, so 0 anyway.
  * This is the amount that becomes owed once the units are delivered.
  */
@@ -76,6 +77,17 @@ export const BOX_FULL_AT = 5; // orders, not units
 export const FULL_GRACE_HOURS = 24; // add-on window after the 5th order
 export const BOX_MAX_OPEN_DAYS = 3; // in-game box ships 3 days after its first order at the latest
 export const PRE_GAME_SHIP_DAYS = 7; // the pre-game box ships 7 days before the start
+
+/** When a rep's box stops taking orders: 7 days before their game. Null without a date. */
+export function boxClosesAt(gameStartsAt: string | null): Date | null {
+  return gameStartsAt ? new Date(new Date(gameStartsAt).getTime() - PRE_GAME_SHIP_DAYS * DAY_MS) : null;
+}
+
+/** Whether a rep's box takes orders right now: turned on, with a game date more than 7 days away. */
+export function boxTakingOrders(host: { boxes_enabled: boolean; game_starts_at: string | null }, now: Date): boolean {
+  const closes = boxClosesAt(host.game_starts_at);
+  return host.boxes_enabled && closes !== null && now < closes;
+}
 
 export interface BoxFacts {
   /** When the box's first order arrived (boxes.opened_at). */

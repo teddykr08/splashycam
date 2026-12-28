@@ -19,10 +19,10 @@ import {
 const d = (iso: string) => new Date(iso);
 
 describe("prices", () => {
-  it("School box $15 and Ship to me $19.99 per unit, quantity × unit price", () => {
-    expect(orderPriceCents(1, "box")).toBe(1500);
+  it("School box $14.99 and Ship to me $19.99 per unit, quantity × unit price", () => {
+    expect(orderPriceCents(1, "box")).toBe(1499);
     expect(orderPriceCents(1, "alone")).toBe(1999);
-    expect(orderPriceCents(4, "box")).toBe(6000);
+    expect(orderPriceCents(4, "box")).toBe(5996);
     expect(orderPriceCents(3, "alone")).toBe(5997);
   });
 
@@ -58,9 +58,9 @@ describe("incoming orders", () => {
 });
 
 describe("host cut", () => {
-  it("$3.50 per box unit, $2.50 per solo unit", () => {
-    expect(hostCutCents(1, "box", true)).toBe(350);
-    expect(hostCutCents(4, "box", true)).toBe(1400);
+  it("$5 per box unit, $2.50 per solo unit", () => {
+    expect(hostCutCents(1, "box", true)).toBe(500);
+    expect(hostCutCents(4, "box", true)).toBe(2000);
     expect(hostCutCents(1, "alone", true)).toBe(250);
     expect(hostCutCents(3, "alone", true)).toBe(750);
   });

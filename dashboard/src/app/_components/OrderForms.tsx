@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { reserve, startCheckout, type CheckoutState, type ReserveState } from "../actions";
 import type { ReservationField } from "@/lib/launch";
 import { GAME_CODE, GAME_CODE_OFF_CENTS, GAME_CODE_OFF_PERCENT, HOST_CODE_OFF_CENTS, HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
-import { UNIT_PRICE_CENTS, type Delivery } from "@/lib/rules";
+import { SHOP_TIME_ZONE, UNIT_PRICE_CENTS, type Delivery } from "@/lib/rules";
 import { FIRST_DROP_NOTE, MAX_QUANTITY, priceText } from "@/lib/store";
 import { VARIANT_TITLES } from "@/lib/variants";
 import { Field, inputProps } from "./Field";
@@ -17,11 +17,16 @@ export interface Visit {
   school: string | null;
   /** School box only through a host link with boxes on (store.deliveryOptions). */
   options: Delivery[];
+  /** When their school box stops taking orders (ISO), while it does. */
+  boxCloses: string | null;
   /** The rep's discount code, applied at checkout (HOST_CODES on), else null. */
   discountCode: string | null;
 }
 
 const HINTS: Record<Delivery, string> = { box: "pick it up at school", alone: "mailed to you" };
+
+const closeDay = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: SHOP_TIME_ZONE, weekday: "short", month: "short", day: "numeric" }).format(new Date(iso));
 
 /**
  * School box / Ship to me. With one option there's nothing to pick, so it just
@@ -32,6 +37,7 @@ function DeliveryChoice({
   picked,
   error,
   prices,
+  boxCloses,
   onPick,
 }: {
   options: Delivery[];
@@ -39,6 +45,7 @@ function DeliveryChoice({
   error?: string;
   /** The buy form tracks the pick for its total. */
   onPick?: (d: Delivery) => void;
+  boxCloses?: string | null;
   /** Only passed once the store is open. */
   prices?: Record<Delivery, string>;
 }) {
@@ -60,7 +67,7 @@ function DeliveryChoice({
             <input type="radio" name="delivery" value={d} defaultChecked={picked === d} onChange={() => onPick?.(d)} required />
             <span>
               <strong>{VARIANT_TITLES[d]}</strong>
-              <small>{HINTS[d]}</small>
+              <small>{d === "box" && boxCloses ? `${HINTS[d]} · order by ${closeDay(boxCloses)}` : HINTS[d]}</small>
               {prices && <span className="sc-delivery__price">{prices[d]}</span>}
             </span>
           </label>
@@ -159,7 +166,10 @@ export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: 
     <form action={action} className="sc-card sc-order-form sc-buyform">
       {visit.hostCode && <input type="hidden" name="host" value={visit.hostCode} />}
       {won && <input type="hidden" name="game" value="1" />}
-      <DeliveryChoice options={visit.options} prices={prices} onPick={setPicked} />
+      <DeliveryChoice options={visit.options} prices={prices} boxCloses={visit.boxCloses} onPick={setPicked} />
+      {picked === "box" && (
+        <p className="sc-hint">everyone&apos;s ships together in one box to your host, and they hand yours to you. you pay now.</p>
+      )}
       <div className="sc-field-group">
         <label className="sc-label" htmlFor="quantity">
           How many?
@@ -212,7 +222,7 @@ export function BuyForm({ visit, prices, won = false }: { visit: Visit; prices: 
       <button className="sc-btn sc-btn--wide sc-buynow sc-buynow--checkout" type="submit" disabled={pending}>
         {pending ? "One sec…" : `Checkout · ${total}`}
       </button>
-      {!code && <p className="sc-hint sc-codehint">have a rep code? enter it at checkout before you pay.</p>}
+      {!code && picked !== "box" && <p className="sc-hint sc-codehint">have a rep code? enter it at checkout before you pay.</p>}
     </form>
   );
 }

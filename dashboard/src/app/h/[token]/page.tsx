@@ -1,16 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { confirmHandoff } from "../actions";
 import { CopyLink } from "../_components/CopyLink";
-import { HandoffForm } from "../_components/HandoffForm";
 import { Logo } from "../../_components/Site";
 import { dollars } from "@/lib/host-dashboard";
 import { HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
 import { boxesLive, hostCodesLive } from "@/lib/flags";
 import { loadHostDashboard } from "@/lib/host-data";
 import { repLink } from "@/lib/reps";
-import { HOST_CUT_PERCENT, SHOP_TIME_ZONE } from "@/lib/rules";
+import { boxClosesAt, boxTakingOrders, HOST_CUT_CENTS, HOST_CUT_PERCENT, SHOP_TIME_ZONE, UNIT_PRICE_CENTS } from "@/lib/rules";
 
 // A rep's private dashboard. The token in the URL is the only key: never
 // indexed, never linked from anywhere public.
@@ -53,7 +51,8 @@ async function Dashboard({
   const { host, dashboard, reservations, money } = data;
   const shareUrl = host.slug ? repLink(host.slug) : `${SITE}/?host=${encodeURIComponent(host.code)}`;
   const box = dashboard.openBox;
-  const live = boxesLive(); // School boxes hidden for launch
+  const live = boxesLive(); // a box only shows once it's turned on in /admin
+  const taking = live && boxTakingOrders(host, new Date());
 
   return (
     <>
@@ -114,55 +113,24 @@ async function Dashboard({
         </div>
       </section>
       <p className="sc-hint sc-hostdash__pending">
-        {HOST_CUT_PERCENT}% of every unit sold through your link or code. Cancelled orders don&apos;t count.
+        {HOST_CUT_PERCENT}% of every unit sold through your link or code
+        {taking && `, ${dollars(HOST_CUT_CENTS.box)} on every school box one`}. Cancelled orders don&apos;t count.
       </p>
 
-      {!live ? null : host.boxes_enabled ? (
-        <section
-          className="sc-card sc-hostdash__card"
-          aria-labelledby="box-title"
-        >
+      {(taking || (live && box)) && (
+        <section className="sc-card sc-hostdash__card" aria-labelledby="box-title">
           <h2 className="sc-hostdash__h" id="box-title">
             your school box
           </h2>
-          {!box ? (
-            <p className="sc-text">
-              No box yet. It opens with your first School box order.
-            </p>
-          ) : box.reason === "pre_game" ? (
-            <p className="sc-text">
-              <strong>{box.orders}</strong>{" "}
-              {box.orders === 1 ? "order" : "orders"} so far · ships{" "}
-              {shipDate(box.shipsAt)}, a week before your game
-            </p>
-          ) : (
-            <>
-              <div
-                className="sc-progress"
-                role="img"
-                aria-label={`${box.orders} of ${box.fullAt} orders`}
-              >
-                <div
-                  className="sc-progress__fill"
-                  style={{
-                    width: `${Math.min(100, (box.orders / box.fullAt) * 100)}%`,
-                  }}
-                />
-              </div>
-              <p className="sc-text">
-                <strong>
-                  {box.orders} of {box.fullAt}
-                </strong>
-                , ships when full · or {shipDate(box.shipsAt)} at the latest
-              </p>
-            </>
-          )}
+          <p className="sc-text">
+            <strong>{box?.orders ?? 0}</strong> {box?.orders === 1 ? "order" : "orders"} so far · goal is 5
+            {taking && ` · closes ${shipDate(boxClosesAt(host.game_starts_at)!.toISOString())}`}
+          </p>
+          <p className="sc-hint">
+            They pick &quot;School box&quot; on your link and pay {dollars(UNIT_PRICE_CENTS.box)} instead of {dollars(UNIT_PRICE_CENTS.alone)}.
+            When it closes we ship everything to you in one box, and you hand them out. Everyone&apos;s name is in the list below.
+          </p>
         </section>
-      ) : (
-        <p className="sc-hint">
-          Your link offers Ship to me only, so there&apos;s no school box to hand
-          out.
-        </p>
       )}
 
       <section className="sc-hostdash__orders" aria-labelledby="orders-title">
@@ -184,21 +152,9 @@ async function Dashboard({
                     {o.shipping === "box" ? "school box" : "ship to me"}
                   </span>
                 </div>
-                {o.needsHandoff ? (
-                  <HandoffForm
-                    orderId={o.id}
-                    action={confirmHandoff.bind(null, token, o.id)}
-                  />
-                ) : o.locked ? (
-                  <p className="sc-error">
-                    Locked after too many wrong codes. Splashy Cam will sort it
-                    out with you.
-                  </p>
-                ) : o.handedOff ? (
-                  <p className="sc-handoff__done">✓ Handed off</p>
-                ) : o.shipping === "alone" ? (
-                  <p className="sc-hint">Ships straight to them.</p>
-                ) : null}
+                <p className="sc-hint">
+                  {o.shipping === "box" ? "Comes in your school box. Hand it to them when it gets to you." : "Ships straight to them."}
+                </p>
               </li>
             ))}
           </ul>
