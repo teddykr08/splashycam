@@ -42,6 +42,29 @@ enum Smoke {
     }
 
     static func checkHostRules() throws {
+        for scope in [true, false] {
+            var defaults = Options()
+            defaults.sightEnabled = scope
+            guard !defaults.ruleEnabled(.both), defaults.recordingAppearance(host: nil).decoration == scope
+            else { throw Failure("Fresh capture preferences") }
+            var all = HostRules()
+            for rule in ClipRule.allCases { all[rule] = true }
+            defaults.showTimestamp = false
+            defaults.decoration = false
+            all.apply(to: &defaults)
+            defaults.frontLayout = .split
+            let appearance = defaults.recordingAppearance(host: all)
+            var take = Take(dual: true, appearance: appearance)
+            if scope { take.scope = ScopeRecording(sight: Sight(x: 0, y: 0), field: 90, zoom: 1) }
+            guard take.initialLayout == .reaction, appearance.showTimestamp, appearance.decoration,
+                  appearance.askForTarget == true, appearance.saveCleanCopy, defaults.endOnMe
+            else { throw Failure("Host quick save defaults") }
+            var edit = appearance
+            edit.frontLayout = .bubble
+            edit.showTimestamp = false
+            guard take.initialLayout == .reaction, defaults.showTimestamp, defaults.frontLayout == .split
+            else { throw Failure("Edits leaked into defaults") }
+        }
         var restored = Options()
         restored.saveCleanCopy = true
         restored.endOnMe = true
@@ -424,7 +447,7 @@ enum Smoke {
         take.scope!.crop(size: size, turn: take.turn, seconds: seconds).window(from: CGRect(origin: .zero, size: size))
     }
 
-    @MainActor static func checkEnding(source: URL, face: CIImage, context: CIContext, model: CameraModel) async throws {
+    private static func makeEnding(source: URL, face: CIImage, context: CIContext) async throws -> Ending {
         // A short, separate portrait stream models tapping stop early.
         let movie = try Movie(width: 720, take: Take(), temporary: true)
         for i in 0...16 {
@@ -452,7 +475,11 @@ enum Smoke {
             encoder.outputFileType = .mov
             await encoder.export()
         }
-        let ending = try await Ending.load(url)
+        return try await Ending.load(url)
+    }
+
+    @MainActor static func checkEnding(source: URL, face: CIImage, context: CIContext, model: CameraModel) async throws {
+        let ending = try await makeEnding(source: source, face: face, context: context)
         for mounted in [false, true] {
             for turn in [0, -1, 1] {
                 var take = Take(dual: true, turn: turn)
@@ -551,6 +578,21 @@ enum Smoke {
             for i in 0..<4 { precondition(lift.update(y: -0.2, recording: true) == (i == 3)) }
             let interrupt = CommandLine.arguments.contains("-interruptMovie")
             var testTake = Take(dual: true)
+            let hostCapture = CommandLine.arguments.contains("-hostCapture")
+            let defaults = Options.load()
+            if hostCapture {
+                // Use settings from the real host entry screen with synthetic camera inputs.
+                guard let host = model.host, !host.differs(from: defaults),
+                      ClipRule.allCases.allSatisfy({ host[$0] }) else {
+                    throw Failure("Accept the all-options code before -hostCapture")
+                }
+                testTake.dual = defaults.ruleEnabled(.both)
+                testTake.targetName = model.targetName
+                testTake.appearance = defaults.recordingAppearance(host: host)
+                if defaults.scope {
+                    testTake.scope = ScopeRecording(sight: Sight(x: 0, y: 0), field: 90, zoom: 1)
+                }
+            }
             if interrupt {
                 testTake.scope = ScopeRecording(sight: Sight(x: 0, y: 0), field: 90, zoom: 1)
             }
@@ -633,8 +675,22 @@ enum Smoke {
                 encoder.outputFileType = .mov
                 await encoder.export()
             }
+            if hostCapture {
+                guard defaults.endOnMe, let recorded = try RecentClips.shared.list().first(where: { $0.url == source }),
+                      recorded.take.appearance == testTake.appearance,
+                      recorded.take.initialLayout == testTake.initialLayout else {
+                    throw Failure("Host options lost during recording")
+                }
+                _ = try await makeEnding(source: soundClip, face: face, context: context)
+                await model.preparePlaybackAudio()
+                model.info = recorded.take
+                model.clip = soundClip
+                model.state = .review
+                try "PASS host capture".write(to: report, atomically: true, encoding: .utf8)
+                return
+            }
             var options = Options()
-            guard !options.endOnMe, !options.saveCleanCopy, options.scope, !options.raise, options.clock, options.showTimestamp, options.face == .off, Face.allCases == [.off, .bubble, .split] else {
+            guard !options.endOnMe, !options.saveCleanCopy, options.scope, !options.raise, options.showTimestamp, options.timer, options.shows(.rec), options.filmMeToo != true, options.face == .off, Face.allCases == [.off, .bubble, .split] else {
                 throw Failure("Front camera defaults")
             }
             try checkCameraTransitions()
@@ -644,19 +700,18 @@ enum Smoke {
             saved.sightEnabled = false
             saved.endOnMe = true
             saved.raise = true
-            saved.clock = true
             saved.ink.style = .brackets
             let data = try JSONEncoder().encode(saved)
             var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
             legacy["clock"] = false
             var upgraded = try JSONDecoder().decode(Options.self, from: JSONSerialization.data(withJSONObject: legacy))
-            guard upgraded.clock, !upgraded.scope else { throw Failure("Live clock upgrade") }
-            upgraded.clock = false
-            let optedOut = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(upgraded))
-            guard !optedOut.clock, optedOut.showTimestamp else { throw Failure("Live clock opt-out") }
-            upgraded.showTimestamp = false
-            upgraded.clock = true
-            guard upgraded.clock, !upgraded.showTimestamp else { throw Failure("Separate live and export timestamps") }
+            guard upgraded.showTimestamp, !upgraded.scope else { throw Failure("Live clock upgrade") }
+            legacy["hideLiveClock"] = true
+            upgraded = try JSONDecoder().decode(Options.self, from: JSONSerialization.data(withJSONObject: legacy))
+            guard !upgraded.showTimestamp else { throw Failure("Previous live opt-out") }
+            upgraded.showTimestamp = true
+            guard upgraded == saved else { throw Failure("Re-enable unified timestamp") }
+            legacy.removeValue(forKey: "hideLiveClock")
             for (stored, expected) in [("Hidden", Face.off), ("Off", .off), ("Bubble", .bubble), ("Split", .split)] {
                 legacy["face"] = stored
                 let restored = try JSONDecoder().decode(Options.self, from: JSONSerialization.data(withJSONObject: legacy))
@@ -762,7 +817,6 @@ enum Smoke {
                 options = Options()
                 options.decoration = mode != .clean
                 if mode == .stats {
-                    options.clock = turn == 1
                     if turn == -1 {
                         options.hiddenHUD = [.rec, .corners, .speed, .filter, .orientation]
                         options.zoom = false

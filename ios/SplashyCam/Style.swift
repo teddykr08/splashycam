@@ -85,18 +85,15 @@ struct Options: Codable, Equatable {
     var raiseChoiceMade: Bool? = true
     var raise = false, volume = true, zoom = true, timer = true
     var decoration = true
-    // Build 6 stored clock=false even when the switch was never touched.
-    // Start existing installs on the new default and retain future opt-outs.
+    // Honour either previous opt-out when unifying the live and saved clock.
     private var hideLiveClock: Bool?
-    var clock: Bool {
-        get { hideLiveClock != true }
-        set { hideLiveClock = newValue ? nil : true }
-    }
-    // Older settings have no export preference. The camera clock is independent.
     private var hideTimestamp: Bool?
     var showTimestamp: Bool {
-        get { hideTimestamp != true }
-        set { hideTimestamp = newValue ? nil : true }
+        get { hideTimestamp != true && hideLiveClock != true }
+        set {
+            hideLiveClock = nil
+            hideTimestamp = newValue ? nil : true
+        }
     }
     // Absent in older settings, where all five items were visible.
     var hiddenHUD: Set<HUDItem>?
@@ -115,8 +112,16 @@ struct Options: Codable, Equatable {
 
     var askForTarget: Bool?
     var filmMeToo: Bool?
+    var scopeLayout: Face?
+    var frontLayout: Face {
+        get { (scope ? scopeLayout : face) == .split ? .split : .bubble }
+        set {
+            if scope { scopeLayout = newValue }
+            else { face = newValue }
+        }
+    }
     var captureFace: Face {
-        scope ? (filmMeToo == true && Capture.supportsScopePair ? .bubble : .off) : face
+        scope ? (filmMeToo == true && Capture.supportsScopePair ? frontLayout : .off) : face
     }
     var sightEnabled: Bool?
     var scope: Bool { sightEnabled ?? true }
@@ -148,6 +153,7 @@ struct Options: Codable, Equatable {
         result.askForTarget = askForTarget
         result.extraCopy = extraCopy
         result.face = face
+        result.scopeLayout = scopeLayout
         result.look = look
         result.timer = timer
         result.zoom = zoom
@@ -155,6 +161,17 @@ struct Options: Codable, Equatable {
         result.ink = ink
         result.hiddenHUD = hiddenHUD
         result.showTimestamp = showTimestamp
+        return result
+    }
+
+    func showsCrosshair(host: HostRules?) -> Bool {
+        decoration && (scope || host?[.crosshair] == true)
+    }
+
+    func recordingAppearance(host: HostRules?) -> Options {
+        var result = clipAppearance
+        result.sightEnabled = scope
+        result.decoration = showsCrosshair(host: host)
         return result
     }
 
@@ -227,7 +244,7 @@ struct InkEditor: View {
     private var adjustments: some View {
         ScrollView {
             VStack(spacing: landscape ? 10 : 16) {
-                Toggle("show in scope clips", isOn: $enabled).tint(.sky)
+                Toggle("Crosshair", isOn: $enabled).tint(.sky)
                 SplashSegments("Crosshair style", selection: $ink.style,
                                Mark.allCases.map { ($0, $0.rawValue) })
                 HStack(spacing: 0) {

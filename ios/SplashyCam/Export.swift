@@ -16,7 +16,7 @@ struct Take: Codable {
 
     var initialLayout: Layout {
         guard dual, frontEnd != 0 else { return .stats }
-        return scope == nil && appearance?.face == .split ? .reaction : .bubble
+        return (scope == nil ? appearance?.face : appearance?.scopeLayout) == .split ? .reaction : .bubble
     }
 
     var videoOrientation: CGImagePropertyOrientation {
@@ -26,7 +26,7 @@ struct Take: Codable {
 
 enum StatsTime {
     static func stamp(_ date: Date) -> String {
-        date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year(.twoDigits).hour().minute())
+        date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year(.twoDigits).hour().minute().second())
     }
 
     static func timer(_ seconds: Double) -> String {
@@ -122,7 +122,7 @@ struct Plan {
     enum HUDLayer { case fixed, timer, clock }
 
     // The live canvas and movie compositor share these coordinates and type styles.
-    func drawStats(_ layer: HUDLayer, elapsed: Double = 0, canvas: CGSize, live: Bool = false) {
+    func drawStats(_ layer: HUDLayer, elapsed: Double = 0, canvas: CGSize, standby: Bool = false) {
         let navy = UIColor(Color.navy)
         let cream = UIColor(Color.cream)
         guard let context = UIGraphicsGetCurrentContext() else { return }
@@ -158,7 +158,7 @@ struct Plan {
             text(length, in: CGRect(x: canvas.width - 434, y: 90, width: 340, height: 80), size: 55)
             return
         case .clock:
-            guard options.clock else { return }
+            guard options.showTimestamp else { return }
             let stamp = StatsTime.stamp(take.date.addingTimeInterval(elapsed))
             text(stamp, in: CGRect(x: 92, y: bottom + 1762, width: 430, height: 78), size: 35)
             return
@@ -180,10 +180,17 @@ struct Plan {
             corners.stroke()
         }
         if options.shows(.rec) {
-            UIColor.systemRed.setFill()
-            context.fillEllipse(in: CGRect(x: 96, y: 112, width: 38, height: 38))
+            let dot = CGRect(x: 96, y: 112, width: 38, height: 38)
+            if standby {
+                cream.setStroke()
+                context.setLineWidth(7)
+                context.strokeEllipse(in: dot.insetBy(dx: 3.5, dy: 3.5))
+            } else {
+                UIColor.systemRed.setFill()
+                context.fillEllipse(in: dot)
+            }
             text("REC", in: CGRect(x: 148, y: 90, width: 116, height: 80), size: 58)
-            if take.dual && !live {
+            if take.dual {
                 text("②", in: CGRect(x: 278, y: 90, width: 66, height: 80), size: 54)
             }
         }
@@ -214,7 +221,11 @@ struct Plan {
     }
 
     // Render just the small label. The same patches are used in review and Photos.
-    private func badge(_ text: String, at origin: CGPoint, maxWidth: CGFloat) -> CIImage {
+    func targetLabel() -> UIImage? {
+        guard !original, let name = take.targetName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { return nil }
+        let text = "TARGET: " + name
+        let maxWidth: CGFloat = 700
         let font = UIFont(name: "Fredoka-Bold", size: 35) ?? .boldSystemFont(ofSize: 35)
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
@@ -224,31 +235,36 @@ struct Plan {
         let box = CGSize(width: min(maxWidth, ceil(label.size().width) + 36), height: 56)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let image = UIGraphicsImageRenderer(size: box, format: format).image { _ in
+        return UIGraphicsImageRenderer(size: box, format: format).image { _ in
             UIColor(Color.navy).withAlphaComponent(0.82).setFill()
             UIBezierPath(roundedRect: CGRect(origin: .zero, size: box), cornerRadius: 17).fill()
             label.draw(in: CGRect(x: 18, y: floor((box.height - font.lineHeight) / 2),
                                   width: box.width - 36, height: ceil(font.lineHeight) + 2))
         }
-        return CIImage(cgImage: image.cgImage!).transformed(by:
-            CGAffineTransform(translationX: origin.x, y: size.height - origin.y - box.height))
+    }
+
+    var targetOrigin: CGPoint {
+        layout.usesStats ? CGPoint(x: 90, y: 184) : CGPoint(x: 32, y: 32)
     }
 
     func timestamp(elapsed: Double, endingFrame: Bool = false) -> CIImage {
-        let stamp = StatsTime.stamp(take.date.addingTimeInterval(elapsed))
-        // Align with the adjacent credit, allowing long localized dates to shrink.
         let stats = layout.usesStats && !original && !endingFrame
         let box = CGSize(width: 446, height: 78)
-        let label = NSAttributedString(string: stamp, attributes: [
-            .font: UIFont.monospacedSystemFont(ofSize: stats ? 35 : 28, weight: .bold),
-            .foregroundColor: UIColor(Color.cream)
-        ])
-        let bounds = label.size()
-        let scale = min(1, (box.width - 16) / max(1, bounds.width))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let image = UIGraphicsImageRenderer(size: box, format: format).image { canvas in
             let context = canvas.cgContext
+            if stats {
+                context.translateBy(x: -84, y: 158 - size.height)
+                drawStats(.clock, elapsed: elapsed, canvas: size)
+                return
+            }
+            let label = NSAttributedString(string: StatsTime.stamp(take.date.addingTimeInterval(elapsed)), attributes: [
+                .font: UIFont.monospacedSystemFont(ofSize: 28, weight: .bold),
+                .foregroundColor: UIColor(Color.cream)
+            ])
+            let bounds = label.size()
+            let scale = min(1, (box.width - 16) / max(1, bounds.width))
             context.setShadow(offset: CGSize(width: 0, height: 2), blur: 5, color: UIColor.black.cgColor)
             context.translateBy(x: 8, y: box.height / 2)
             context.scaleBy(x: scale, y: scale)
@@ -269,9 +285,9 @@ struct Plan {
     }
 
     func targetBadge() -> CIImage? {
-        guard !original, let name = take.targetName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
-        let origin = layout.usesStats && !original ? CGPoint(x: 90, y: 184) : CGPoint(x: 32, y: 32)
-        return badge("TARGET: " + name, at: origin, maxWidth: 700)
+        guard let label = targetLabel(), let image = label.cgImage else { return nil }
+        return CIImage(cgImage: image).transformed(by: CGAffineTransform(
+            translationX: targetOrigin.x, y: size.height - targetOrigin.y - label.size.height))
     }
 
     func timerPatch(elapsed: Double) -> CIImage {
@@ -491,7 +507,7 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
     // Accessed only on the serial render queue. Repaint just the changing digits.
     private weak var lastRecipe: FrameRecipe?
     private var timer: (tick: Int, image: CIImage)?
-    private var clock: (minute: Int, image: CIImage)?
+    private var clock: (second: Int, image: CIImage)?
 
     private func timedHUD(_ recipe: FrameRecipe, at time: Double, over image: CIImage) -> CIImage {
         let plan = recipe.plan
@@ -509,8 +525,8 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             if let timer { result = timer.image.composited(over: result) }
         }
         if !plan.original && plan.options.showTimestamp {
-            let minute = Int((plan.take.date.timeIntervalSince1970 + elapsed) / 60)
-            if clock?.minute != minute { clock = (minute, plan.timestamp(elapsed: elapsed, endingFrame: recipe.trackID == 3)) }
+            let second = Int(plan.take.date.timeIntervalSince1970 + elapsed)
+            if clock?.second != second { clock = (second, plan.timestamp(elapsed: elapsed, endingFrame: recipe.trackID == 3)) }
             if let clock { result = clock.image.composited(over: result) }
         }
         return result

@@ -79,8 +79,12 @@ struct Mods: View {
     @AppStorage("lastFrontLayout") private var lastLayout = Face.bubble
 
     private var frontEnabled: Binding<Bool> {
-        Binding(get: { options.face != .off }, set: { enabled in
-            if enabled {
+        Binding(get: { options.ruleEnabled(.both) }, set: { enabled in
+            if model.host?[.both] == true {
+                options.setRule(.both, enabled)
+            } else if options.scope {
+                options.filmMeToo = enabled
+            } else if enabled {
                 options.face = lastLayout == .split ? .split : .bubble
             } else {
                 lastLayout = options.face
@@ -100,21 +104,29 @@ struct Mods: View {
             HStack(spacing: 9) {
                 BrandTitle(text: "mods", size: turn == 0 ? 36 : 30)
                 Spacer(minLength: 0)
-                Menu {
-                    Picker("Controls", selection: $advanced) {
-                        Text("Basic").tag(false)
-                        Text("Advanced").tag(true)
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(advanced ? "Advanced" : "Basic").font(.headlineBrand(16)).lineLimit(1).minimumScaleFactor(0.85)
-                        Image(systemName: "chevron.up.chevron.down").font(.caption.bold())
-                    }.frame(minHeight: 44)
-                }.accessibilityLabel("Control level").accessibilityValue(advanced ? "Advanced" : "Basic")
-                Spacer(minLength: 0)
                 Button("done", action: done).buttonStyle(SplashButton(compact: turn != 0))
             }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .padding(.horizontal, 18).padding(.top, turn == 0 ? 10 : 8)
+
+            HStack(spacing: 0) {
+                ForEach([false, true], id: \.self) { level in
+                    let selected = advanced == level
+                    Button { advanced = level } label: {
+                        HStack(spacing: 6) {
+                            if selected { Image(systemName: "checkmark.circle.fill").accessibilityHidden(true) }
+                            Text(level ? "Advanced" : "Basic")
+                        }
+                        .font(.headlineBrand(22)).lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, minHeight: turn == 0 ? 54 : 46)
+                        .foregroundStyle(selected ? Color.white : Color.navy)
+                        .background(selected ? Color.navy : .clear, in: Capsule())
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(3).sticker(Capsule(), fill: .sky, depth: 2, line: 2)
+            .padding(.horizontal, 16).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityElement(children: .contain).accessibilityLabel("Control level")
 
             HStack(spacing: 10) {
                 ForEach([true, false], id: \.self) { scope in
@@ -187,66 +199,25 @@ struct Mods: View {
     }
 
     @ViewBuilder private var commonSettings: some View {
+        group("Clip options") {
+            ClipOptions(options: $options, target: Binding(get: { model.targetName }, set: model.updateTarget),
+                        front: frontEnabled, layout: $options.frontLayout, ending: $options.endOnMe, host: model.host,
+                        advanced: advanced, editing: false, scoped: options.scope,
+                        targetError: model.targetError)
+            if model.frontRuleUnavailable(options) || (frontEnabled.wrappedValue &&
+                !(options.scope ? Capture.supportsScopePair : Capture.supportsHandheldPair)) {
+                note(options.scope && Capture.supportsHandheldPair
+                     ? "Rear camera only in Scope. Try Handheld."
+                     : "Rear camera only right now.").padding(.bottom, 10)
+            }
+        }
         if advanced {
             note(options.scope
                  ? (turn == 0 ? "Side mount · Hold sideways for top." : "Top mount · Hold upright for side.")
-                 : "Film full screen without a crosshair.")
+                 : "Film full screen.")
             cameraSettings
         } else {
             activeExtras
-        }
-        group("Clip options") {
-            setting("Date and time on clips", "calendar", $options.showTimestamp)
-            hostNote(.date)
-            rule
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    symbol("scope")
-                    Text("Target name")
-                }
-                if model.host?[.target] == true {
-                    Toggle("Ask when saving", isOn: Binding(get: { options.askForTarget == true },
-                                                           set: { options.askForTarget = $0 })).tint(.sky)
-                    hostNote(.target)
-                }
-                HStack {
-                    TextField("Optional", text: Binding(get: { model.targetName }, set: model.updateTarget))
-                        .accessibilityLabel("Target name")
-                        .textInputAutocapitalization(.words).autocorrectionDisabled()
-                        .submitLabel(.done)
-                    if !model.targetName.isEmpty {
-                        Button { model.updateTarget("") } label: {
-                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("Clear target name")
-                    }
-                }.padding(.horizontal, 12).frame(minHeight: 44)
-                    .background(Color.navy.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-                if !model.targetError.isEmpty { note(model.targetError) }
-            }.padding(.vertical, 12)
-            rule
-            setting("End on me", "person.crop.circle", $options.endOnMe,
-                    "Record 3 seconds with the front camera and mic after you tap stop.")
-            hostNote(.ending)
-            rule
-            setting("Also save a clean copy", "doc.on.doc", $options.saveCleanCopy)
-            hostNote(.clean)
-            if model.host?[.crosshair] == true {
-                rule
-                setting("Crosshair on the clip", "plus.viewfinder", $options.decoration)
-                hostNote(.crosshair)
-            }
-            if model.host?[.both] == true {
-                rule
-                setting("Both cameras", "person.crop.circle.fill", Binding(
-                    get: { options.ruleEnabled(.both) }, set: { options.setRule(.both, $0) }),
-                        "Record both cameras with sound in Scope and Handheld. End on me is separate.")
-                hostNote(.both)
-                if model.frontRuleUnavailable(options) {
-                    note(options.scope && Capture.supportsHandheldPair
-                         ? "Rear camera only in Scope. Try Handheld."
-                         : "Both cameras requested. Rear camera only right now.").padding(.bottom, 10)
-                }
-            }
         }
         Button { showingHostCode = true } label: {
             HStack {
@@ -280,22 +251,7 @@ struct Mods: View {
         }
     }
 
-    @ViewBuilder private func hostNote(_ rule: ClipRule) -> some View {
-        if model.host?.changed(rule, in: options) == true {
-            HostNote().padding(.bottom, 8)
-        }
-    }
-
     @ViewBuilder private var activeExtras: some View {
-        if options.look != .none {
-            activeRow(options.look.rawValue + " filter") { options.look = .none }
-        }
-        if model.host?[.both] != true && options.scope && options.filmMeToo == true {
-            activeRow("Film me too") { options.filmMeToo = false }
-        }
-        if model.host?[.both] != true && !options.scope && options.face != .off {
-            activeRow("Front camera · " + options.face.rawValue) { frontEnabled.wrappedValue = false }
-        }
         if options.raise {
             activeRow("Raise to record") { options.raise = false }
         }
@@ -315,41 +271,6 @@ struct Mods: View {
     }
 
     @ViewBuilder private var cameraSettings: some View {
-        group("Camera setup") {
-            if options.scope {
-                if Capture.supportsScopePair && model.host?[.both] != true {
-                    setting("film me too", "person.crop.circle.fill", Binding(
-                        get: { options.filmMeToo == true }, set: { options.filmMeToo = $0 }
-                    ), "Record both the 0.5× view and your face in HD. Choose the layout when saving.")
-                    rule
-                }
-            } else {
-                if model.host?[.both] != true {
-                    setting("Front camera", "person.crop.circle.fill", frontEnabled,
-                            "Record the front and rear cameras with sound.")
-                }
-                if options.face != .off {
-                    SplashSegments("Front camera layout", selection: $options.face,
-                                   [(.bubble, "Bubble"), (.split, "Split")])
-                    note(options.face == .bubble ? "Your face appears in a small circle." : "Each camera gets its own panel.")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 6).padding(.bottom, 12)
-                }
-                rule
-            }
-            HStack(spacing: 10) {
-                symbol("camera.filters")
-                Text("Filter")
-                Spacer(minLength: 0)
-                Picker("Filter", selection: $options.look) {
-                    ForEach(Look.allCases, id: \.self) { Text($0.rawValue) }
-                }.labelsHidden().pickerStyle(.menu)
-            }.frame(minHeight: 56)
-            if options.look == .night {
-                note("Night changes the colors only.").padding(.bottom, 10)
-            }
-        }
-        .animation(.snappy(duration: 0.22), value: options.face != .off)
         group("Recording controls") {
             setting("Raise to record", "iphone.gen3", $options.raise,
                     "Lift to start recording video and sound automatically. Lower to stop.")
@@ -365,9 +286,6 @@ struct Mods: View {
 
     @ViewBuilder private var aiming: some View {
         group("Crosshair") {
-            setting("Crosshair in clips", "plus.viewfinder", $options.decoration,
-                    "The live scope always shows the crosshair.")
-            hostNote(.crosshair)
             Button { editing = true } label: {
                 HStack(spacing: 12) {
                     Image(decorative: options.ink.artwork(), scale: 1)
@@ -422,25 +340,8 @@ struct Mods: View {
     }
 
     @ViewBuilder private var displaySettings: some View {
-        note("Choose what appears while recording and in Stats, Reaction and Bubble clips.")
-            .padding(.horizontal, 4)
         group("Recording overlays") {
-            setting("REC indicator", "record.circle", visibility(.rec))
-            rule
-            setting("Recording timer", "timer", $options.timer)
-            rule
-            setting("Camera clock", "clock.fill", $options.clock, "Show the date and time before and during recording in Scope and Handheld. Saved videos use the separate Date and time setting.")
-            rule
-            setting("Frame corners", "viewfinder", visibility(.corners))
-        }
-        group("Recording stats") {
-            setting("Zoom", "magnifyingglass", $options.zoom, "Shortcuts and starting zoom.")
-            rule
-            setting("Speed label", "speedometer", visibility(.speed))
-            rule
-            setting("Filter name", "camera.filters", visibility(.filter))
-            rule
-            setting("Capture orientation", "iphone.landscape", visibility(.orientation))
+            DisplayOptions(options: $options)
         }
     }
 
@@ -475,18 +376,130 @@ struct Mods: View {
         .tint(.sky).padding(.vertical, detail.isEmpty ? 9 : 13).frame(minHeight: 54)
     }
 
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 16, weight: .bold))
+            .frame(width: 32, height: 32)
+            .background(Color.sky.opacity(0.24), in: Circle()).accessibilityHidden(true)
+    }
+}
+
+// Mods binds to camera defaults. Review supplies only clip-local values and
+// omits capture controls for tracks that aren't present in the selected range.
+struct ClipOptions: View {
+    @Binding var options: Options
+    @Binding var target: String
+    let front: Binding<Bool>?
+    let layout: Binding<Face>
+    let ending: Binding<Bool>?
+    let host: HostRules?
+    let advanced: Bool
+    let editing: Bool
+    let scoped: Bool
+    var targetError = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let front {
+                option(.both, front)
+                // Advanced Edit already offers all four illustrated layouts.
+                if front.wrappedValue && (editing ? !advanced : advanced) {
+                    SplashSegments("Front camera layout", selection: layout,
+                                   [(.bubble, "Bubble"), (.split, "Split")])
+                        .padding(.bottom, 12)
+                }
+                Divider()
+            }
+            option(.date, $options.showTimestamp)
+            Divider()
+            targetField
+            if let ending {
+                Divider()
+                option(.ending, ending)
+                if !editing {
+                    Text("Record 3 seconds with the front camera and mic after you tap stop.")
+                        .font(.brandDetail).fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
+                }
+            }
+            Divider()
+            option(.clean, $options.saveCleanCopy)
+            if scoped || editing || host?[.crosshair] == true {
+                Divider()
+                option(.crosshair, $options.decoration)
+            }
+            if advanced || options.look != .none {
+                Divider()
+                HStack {
+                    Text("Filter")
+                    Spacer()
+                    Picker("Filter", selection: $options.look) {
+                        ForEach(Look.allCases, id: \.self) { Text($0.rawValue) }
+                    }.labelsHidden().pickerStyle(.menu)
+                }.frame(minHeight: 52)
+                if options.look == .night {
+                    Text("Night changes the colors only.").font(.brandDetail).padding(.bottom, 10)
+                }
+            }
+        }.tint(.sky)
+    }
+
+    @ViewBuilder private func option(_ rule: ClipRule, _ value: Binding<Bool>) -> some View {
+        Toggle(rule.title, isOn: value).frame(minHeight: 52)
+        if let host, host.sets(rule), host[rule] != value.wrappedValue {
+            HostNote().padding(.bottom, 8)
+        }
+    }
+
+    private var targetField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(ClipRule.target.title)
+            HStack {
+                TextField("Optional", text: $target)
+                    .accessibilityLabel("Target name")
+                    .textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.done)
+                if !target.isEmpty {
+                    Button { target = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Clear target name")
+                }
+            }.padding(.horizontal, 12).frame(minHeight: 44)
+                .background(Color.navy.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+            if host?[.target] == true || options.askForTarget == true {
+                Toggle("Ask when saving", isOn: Binding(get: { options.askForTarget == true },
+                                                       set: { options.askForTarget = $0 }))
+                if host?.changed(.target, in: options) == true { HostNote() }
+            }
+            if !targetError.isEmpty { Text(targetError).font(.brandDetail) }
+        }.padding(.vertical, 12)
+    }
+}
+
+struct DisplayOptions: View {
+    @Binding var options: Options
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Toggle("REC indicator", isOn: visibility(.rec)).frame(minHeight: 50)
+            Divider()
+            Toggle("Recording timer", isOn: $options.timer).frame(minHeight: 50)
+            Divider()
+            Toggle("Frame corners", isOn: visibility(.corners)).frame(minHeight: 50)
+            Divider()
+            Toggle("Zoom", isOn: $options.zoom).frame(minHeight: 50)
+            Divider()
+            Toggle("Speed label", isOn: visibility(.speed)).frame(minHeight: 50)
+            Divider()
+            Toggle("Filter name", isOn: visibility(.filter)).frame(minHeight: 50)
+            Divider()
+            Toggle("Capture orientation", isOn: visibility(.orientation)).frame(minHeight: 50)
+        }.tint(.sky).padding(.vertical, 6)
+    }
+
     private func visibility(_ item: HUDItem) -> Binding<Bool> {
         Binding(get: { options.shows(item) }, set: { visible in
             var hidden = options.hiddenHUD ?? []
             if visible { hidden.remove(item) } else { hidden.insert(item) }
             options.hiddenHUD = hidden.isEmpty ? nil : hidden
         })
-    }
-
-    private func symbol(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 16, weight: .bold))
-            .frame(width: 32, height: 32)
-            .background(Color.sky.opacity(0.24), in: Circle()).accessibilityHidden(true)
     }
 }
 

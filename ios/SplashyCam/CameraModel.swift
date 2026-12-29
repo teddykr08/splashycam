@@ -402,7 +402,7 @@ final class CameraModel: ObservableObject {
         startTime = Date()
         info = Take(dual: camera.frontFeed != nil && !frontPaused, turn: turn, date: startTime,
                     zoom: factor * camera.base, targetName: targetName.trimmingCharacters(in: .whitespacesAndNewlines))
-        info.appearance = preferences.clipAppearance
+        info.appearance = preferences.recordingAppearance(host: host)
         if camera.scope {
             let angle = preferences.sights?[sightKey] ?? Sight.automatic(lens: camera.lens, turn: turn)
             info.scope = ScopeRecording(sight: angle, field: camera.crop(zoom: factor, sight: angle, turn: turn).field, zoom: factor)

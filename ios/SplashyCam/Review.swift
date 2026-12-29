@@ -26,7 +26,6 @@ struct Review: View {
     @Environment(\.scenePhase) private var phase
     @State private var editing = false
     @State private var autoSaveStarted = false
-    @State private var showTarget = true
     let done: () -> Void
     @State private var player = AVPlayer()
     @State private var displayedSurface: UUID?
@@ -66,87 +65,14 @@ struct Review: View {
         let layout: Layout
         let options: Options
         let wide, fill: Bool?
-        let full, ending, showTarget: Bool
+        let full, ending: Bool
     }
     private var edits: Edits {
         Edits(target: target, cut: cut, layout: layout, options: options, wide: wideOverride,
-              fill: fillOverride, full: full, ending: includeEnding, showTarget: showTarget)
+              fill: fillOverride, full: full, ending: includeEnding)
     }
-    @State private var baseline: Edits?
     @AppStorage(Options.advancedKey) private var advanced = false
-    @AppStorage("reviewLook") private var storedLook = Data()
-
-    // Keep capture settings and clip-specific timing out of the reusable look.
-    private struct SavedLook: Codable {
-        var layout: String?
-        var wide, fill, full: Bool?
-        var scopeCrosshair, handheldCrosshair: Bool?
-        var ink: Ink?
-    }
-
-    // Explicit changes in Mods supersede the corresponding export override.
-    static func syncMods(from old: Options, to new: Options) {
-        let defaults = UserDefaults.standard
-        guard let data = defaults.data(forKey: "reviewLook"),
-              var look = try? JSONDecoder().decode(SavedLook.self, from: data) else { return }
-        if new.ink != old.ink { look.ink = nil }
-        if new.decoration != old.decoration { look.scopeCrosshair = nil }
-        if new.face != old.face && new.face != .off { look.layout = nil }
-        if let updated = try? JSONEncoder().encode(look) { defaults.set(updated, forKey: "reviewLook") }
-    }
-
-    // Scope defaults to vertical. Mirror the same remembered crop the
-    // editor will use when choosing which part of the preview to shade.
-    static func scopeFraming(data: Data, advanced: Bool, dual: Bool) -> (wide: Bool, full: Bool, split: Bool) {
-        let look = advanced ? try? JSONDecoder().decode(SavedLook.self, from: data) : nil
-        return (look?.wide == true, look?.full == true, dual && look?.layout == Layout.reaction.rawValue)
-    }
-
-    private var lastLook: SavedLook {
-        (try? JSONDecoder().decode(SavedLook.self, from: storedLook)) ?? SavedLook()
-    }
-
-    private func restoreLook() {
-        let look = lastLook
-        layout = take.initialLayout
-        // Basic has no layout or framing editor. Keep Advanced overrides
-        // separate, and respect the format selected for this individual take.
-        guard advanced else {
-            if take.scope == nil && model.host?[.crosshair] != true { options.decoration = false }
-            return
-        }
-        if let name = look.layout, let choice = Layout(rawValue: name), choice != .original {
-            layout = !plan.hasFace && (choice == .bubble || choice.split) ? .stats : choice
-        }
-        wideOverride = look.wide
-        fillOverride = look.fill
-        full = take.scope != nil && look.full == true
-        // Clip options come from the recording. A per-clip edit must never
-        // override the player's next choice in Mods or an accepted host code.
-        if model.host?[.both] == true && plan.hasFace && layout.fullFramePreview {
-            layout = take.initialLayout
-        }
-        if model.host?[.crosshair] != true {
-            options.decoration = take.scope == nil ? look.handheldCrosshair ?? false : look.scopeCrosshair ?? options.decoration
-        }
-        if take.scope != nil, let ink = look.ink { options.ink = ink }
-    }
-
-    private func rememberLook() {
-        guard advanced, let baseline else { return }
-        var look = lastLook
-        if layout != baseline.layout && (plan.hasFace || !take.dual) { look.layout = layout.rawValue }
-        if wideOverride != baseline.wide { look.wide = wideOverride }
-        if fillOverride != baseline.fill { look.fill = fillOverride }
-        if full != baseline.full { look.full = full }
-        if options.decoration != baseline.options.decoration {
-            if take.scope == nil { look.handheldCrosshair = options.decoration }
-            else { look.scopeCrosshair = options.decoration }
-        }
-        if options.ink != baseline.options.ink { look.ink = options.ink }
-        if let data = try? JSONEncoder().encode(look) { storedLook = data }
-        self.baseline = edits
-    }
+    @State private var lastFrontLayout = Face.bubble
 
     @State private var editInk = false
     @State private var loading = true
@@ -168,7 +94,7 @@ struct Review: View {
     }
     var plan: Plan {
         var editedTake = take
-        editedTake.targetName = showTarget && !target.isEmpty ? target : nil
+        editedTake.targetName = !target.isEmpty ? target : nil
         return Plan(take: editedTake, options: options, layout: layout, cut: cut, wideOverride: wideOverride,
              full: full, ending: includeEnding ? ending : nil, fillOverride: fillOverride,
              handheldCrosshair: take.scope == nil && options.decoration)
@@ -217,7 +143,6 @@ struct Review: View {
                 let name = targetDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !name.isEmpty else { return }
                 enteredTarget = name
-                showTarget = true
                 refresh()
                 save()
             }.disabled(targetDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -307,7 +232,7 @@ struct Review: View {
             .accessibilityLabel(waitingForFrame ? "Loading preview" : playing ? "Pause" : "Play selection")
             .accessibilityAddTraits(.isButton).accessibilityAction { if !waitingForFrame { playback() } }
             .overlay(alignment: .top) {
-                if !playing && viewingTurn != 0 && editing && advanced && showingLayout {
+                if !playing && viewingTurn != 0 && editing && showingLayout {
                     formatPicker.frame(width: 260).padding(safe).padding(14)
                 }
             }
@@ -362,7 +287,6 @@ struct Review: View {
 
     private func leave() {
         pause()
-        rememberLook()
         player.replaceCurrentItem(with: nil)
         done()
     }
@@ -375,7 +299,7 @@ struct Review: View {
                         preview
                         // Keep the tabs and preview still when optional tools appear.
                         editorPanel
-                            .frame(height: advanced ? min(432, geo.size.height * 0.59) : nil)
+                            .frame(height: min(432, geo.size.height * 0.59))
                             .layoutPriority(1)
                     }
                 }.padding(.horizontal, 16)
@@ -401,18 +325,10 @@ struct Review: View {
     private var editorPanel: some View {
         VStack(spacing: 7) {
             header
-            if advanced {
-                ScrollView {
-                    editorContents
-                }
+            ScrollView { editorContents }
+                .scrollDismissesKeyboard(.interactively)
                 .scrollBounceBehavior(.basedOnSize)
                 .id(showingLayout)
-            } else {
-                ViewThatFits(in: .vertical) {
-                    editorContents.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { editorContents }
-                }
-            }
             Divider()
             footer
         }
@@ -423,7 +339,7 @@ struct Review: View {
     private var editorContents: some View {
         VStack(spacing: 10) {
             notices
-            if advanced && showingLayout { layouts } else {
+            if showingLayout { layouts } else {
                 if !advanced { formatPicker }
                 trim
             }
@@ -433,10 +349,10 @@ struct Review: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            if editing && advanced {
-                SplashSegments("Edit", selection: $showingLayout, [(false, "timing"), (true, "look")])
+            if editing {
+                SplashSegments("Edit", selection: $showingLayout, [(false, "timing"), (true, "clip options")])
             } else {
-                BrandTitle(text: editing ? "trim" : "got it.", size: editing || viewingTurn != 0 ? 30 : 36)
+                BrandTitle(text: "got it.", size: viewingTurn != 0 ? 30 : 36)
                 Spacer()
                 Text(String(format: "%.1f s", cut.duration + endingLength))
                     .font(.headlineBrand(17)).monospacedDigit()
@@ -491,7 +407,7 @@ struct Review: View {
             if !advanced && !editing { formatPicker }
             if editing {
                 HStack(spacing: 12) {
-                    Button { pause(); rememberLook(); editing = false } label: {
+                    Button { pause(); editing = false } label: {
                         Label("back", systemImage: "chevron.left").frame(maxWidth: .infinity, minHeight: 50)
                     }.buttonStyle(SplashButton(fill: .white))
                     saveButton
@@ -557,14 +473,50 @@ struct Review: View {
     }
 
     private var layouts: some View {
+        VStack(spacing: 10) {
+            if advanced { framing }
+            ClipOptions(options: $options, target: Binding(
+                get: { enteredTarget ?? take.targetName ?? "" },
+                set: { enteredTarget = $0; refresh() }),
+                front: plan.hasFace ? Binding(
+                    get: { !layout.fullFramePreview },
+                    set: { enabled in
+                        layout = enabled ? (lastFrontLayout == .split ? .reaction : .bubble) : .stats
+                        refresh()
+                    }) : nil,
+                layout: Binding(get: { layout.split ? .split : .bubble }, set: { choice in
+                    lastFrontLayout = choice
+                    layout = choice == .split ? .reaction : .bubble
+                    refresh()
+                }),
+                ending: ending == nil ? nil : Binding(get: { includeEnding }, set: {
+                    includeEnding = $0
+                    refresh()
+                }),
+                host: model.host, advanced: advanced, editing: true, scoped: take.scope != nil)
+            if advanced {
+                if take.scope != nil {
+                    Button { pause(); editInk = true } label: {
+                        Label("Edit crosshair", systemImage: "paintbrush").frame(minHeight: 44)
+                    }
+                }
+                if layout.usesStats { DisplayOptions(options: $options) }
+            }
+        }
+        .padding(.horizontal, 10).background(Color.cream, in: RoundedRectangle(cornerRadius: 14))
+        .onChange(of: options) { _, _ in if !editInk { refresh() } }
+    }
+
+    private var framing: some View {
         let compact = viewingTurn != 0
-        return VStack(spacing: compact ? 6 : 8) {
+        return VStack(spacing: 10) {
             let choices: [Layout] = plan.hasFace ? [.clean, .stats, .bubble, .reaction] : [.clean, .stats]
             let columns = typeSize >= .xxLarge ? 2 : choices.count
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns), spacing: 10) {
                 ForEach(choices, id: \.self) { choice in
                     Button {
                         guard layout != choice else { return }
+                        if !choice.fullFramePreview { lastFrontLayout = choice.split ? .split : .bubble }
                         layout = choice
                         refresh()
                     } label: {
@@ -590,36 +542,6 @@ struct Review: View {
                     refresh()
                 }), [(false, "fit"), (true, "fill")])
             }
-            VStack(spacing: 8) {
-                HStack {
-                    Toggle("crosshair", isOn: $options.decoration)
-                        .onChange(of: options.decoration) { _, _ in refresh() }
-                    if take.scope != nil {
-                        Button { pause(); editInk = true } label: {
-                            Image(systemName: "paintbrush").frame(width: 44, height: 44)
-                        }.accessibilityLabel("Edit crosshair")
-                    }
-                }
-                if ending != nil {
-                    Toggle("my face at the end", isOn: $includeEnding)
-                        .onChange(of: includeEnding) { _, _ in refresh() }
-                }
-                if !target.isEmpty {
-                    Toggle("Target name · \(target)", isOn: $showTarget)
-                        .onChange(of: showTarget) { _, _ in refresh() }
-                }
-                Toggle("date and time", isOn: $options.showTimestamp)
-                    .onChange(of: options.showTimestamp) { _, _ in refresh() }
-                if let host = model.host,
-                   (host[.date] && !options.showTimestamp) ||
-                   (host[.crosshair] && !options.decoration) ||
-                   (host[.target] && !showTarget) ||
-                   (host[.ending] && ending != nil && !includeEnding) ||
-                   (host[.both] && plan.hasFace && layout.fullFramePreview) {
-                    HostNote()
-                }
-            }.tint(.sky).padding(.horizontal, 10).padding(.vertical, compact ? 5 : 10)
-                .background(Color.cream, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
@@ -828,8 +750,8 @@ struct Review: View {
                     duration = length
                     let halfSpan = min(length / 2, max(0.125, length / 8))
                     cut = Cut(start: 0, end: length, from: length / 2 - halfSpan, to: length / 2 + halfSpan)
-                    restoreLook()
-                    baseline = edits
+                    layout = take.initialLayout
+                    lastFrontLayout = layout.split ? .split : .bubble
                     editing = action == .edit
                     #if DEBUG && targetEnvironment(simulator)
                     if CommandLine.arguments.contains("-timing") { editing = true }
@@ -905,8 +827,7 @@ struct Review: View {
     func save(omitEnding: Bool = false, shareOnly: Bool = false, skipTarget: Bool = false) {
         guard !busy else { return }
         pause()
-        if !shareOnly && !skipTarget && model.host?[.target] == true && options.askForTarget == true &&
-            showTarget && target.isEmpty {
+        if !shareOnly && !skipTarget && options.askForTarget == true && target.isEmpty {
             targetDraft = ""
             askingTarget = true
             return
@@ -940,7 +861,6 @@ struct Review: View {
                     refresh()
                 }
                 sharedVersion = omitEnding ? edits : savedEdits
-                rememberLook()
                 if shareOnly {
                     showingShare = true
                 } else {

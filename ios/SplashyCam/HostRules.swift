@@ -10,8 +10,8 @@ enum ClipRule: Int, CaseIterable {
         case .target: "Target name"
         case .ending: "End on me"
         case .clean: "Also save a clean copy"
-        case .crosshair: "Crosshair on the clip"
-        case .both: "Both cameras (film me too)"
+        case .crosshair: "Crosshair"
+        case .both: "Record yourself"
         }
     }
     var request: String {
