@@ -15,7 +15,7 @@ export interface BoxProgress {
   at: string | null;
 }
 
-const LIVE = "id, box_id, buyer_name, buyer_email, units, status, handed_off_at, shipping, buyer_response, flag, created_at";
+const LIVE = "id, shopify_order_id, box_id, buyer_name, buyer_email, units, status, handed_off_at, shipping, buyer_response, flag, created_at";
 
 /** What buyers see for this rep: null unless their box is on, accepted and taking orders. */
 export async function loadBoxProgress(
@@ -77,7 +77,7 @@ export interface BoxView {
   stage: BoxState["stage"] | "shipped" | "hostout";
   at: string | null;
   address: string[];
-  orders: { id: string; name: string; email: string; units: number; state: Settled }[];
+  orders: { id: string; shopifyId: string; name: string; email: string; units: number; state: Settled }[];
   units: number;
   cutCents: number;
   /** The rep said it arrived. */
@@ -112,7 +112,7 @@ export async function loadBoxes(db: Db, now = new Date()): Promise<BoxView[]> {
         stage: b.status !== "open" ? "shipped" : !b.filled_at && host && !boxReady(host) ? "hostout" : state.stage,
         at: b.status === "open" ? state.at.toISOString() : null,
         address: addressLines(host?.ship_to),
-        orders: mine.map((o) => ({ id: o.id, name: o.buyer_name, email: o.buyer_email, units: o.units, state: settle(o, now).state })),
+        orders: mine.map((o) => ({ id: o.id, shopifyId: o.shopify_order_id, name: o.buyer_name, email: o.buyer_email, units: o.units, state: settle(o, now).state })),
         units,
         cutCents: units * HOST_CUT_CENTS.box,
         arrived: !!b.delivered_at,

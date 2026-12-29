@@ -145,6 +145,9 @@ async function Admin() {
 
 const CANCEL = "in Shopify open each order, More actions, Cancel order, with a full refund. just pressing Refund doesn't clear it here";
 
+/** This store's Shopify admin. */
+const SHOPIFY_ORDERS = "https://admin.shopify.com/store/nki1un-ai/orders";
+
 const STAGE: Record<BoxView["stage"], (b: BoxView) => string> = {
   filling: (b) => `filling · ${BOX_MIN_UNITS - b.units} more needed · refund if not full by ${when(b.at!)}`,
   closing: (b) => `full · more can join until ${when(b.at!)} · don't ship yet`,
@@ -219,10 +222,18 @@ function Boxes({ boxes, strays }: { boxes: BoxView[]; strays: StrayOrder[] }) {
           </p>
           <p className="sc-admin__line">rep earns {priceText(b.cutCents)}, owed as they mark people</p>
           <p className="sc-admin__line">ship to: {b.address.join(", ")}</p>
+          {(b.stage === "closed" || (b.stage === "shipped" && !b.arrived)) && (
+            <p className="sc-admin__line">
+              <strong>once it&apos;s shipped, tap each name below and press &quot;Mark as fulfilled&quot; in Shopify, with the email to the customer on.</strong> that&apos;s what tells them it&apos;s on the way. don&apos;t add the tracking number, it&apos;s the host&apos;s package.
+            </p>
+          )}
           <ul>
             {b.orders.map((o) => (
               <li key={o.id}>
-                {o.name} × {o.units} · {o.email}
+                <a href={`${SHOPIFY_ORDERS}/${o.shopifyId}`} target="_blank" rel="noreferrer">
+                  {o.name}
+                </a>{" "}
+                × {o.units} · {o.email}
                 {SAID[o.state] && ` · ${SAID[o.state]}`}
               </li>
             ))}
