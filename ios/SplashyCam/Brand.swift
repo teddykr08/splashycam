@@ -107,3 +107,41 @@ struct CameraMark: View {
             .accessibilityHidden(true)
     }
 }
+
+// Shared by the Mods tabs, editor tabs and paired settings.
+struct SplashSegments<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let choices: [(Value, String)]
+
+    init(_ title: String, selection: Binding<Value>, _ choices: [(Value, String)]) {
+        self.title = title
+        _selection = selection
+        self.choices = choices
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(choices, id: \.0) { value, label in
+                Button { selection = value } label: {
+                    Text(label).font(.headlineBrand(17))
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                        .padding(.horizontal, 8).padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background {
+                            if selection == value {
+                                Capsule().fill(Color.sky)
+                                    .overlay(Capsule().strokeBorder(Color.navy, lineWidth: 2))
+                                    .padding(3)
+                            }
+                        }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == value ? .isSelected : [])
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .foregroundStyle(Color.navy)
+        .sticker(Capsule(), depth: 2, line: 2)
+        .accessibilityElement(children: .contain).accessibilityLabel(title)
+    }
+}

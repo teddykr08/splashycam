@@ -14,6 +14,13 @@ struct Review: View {
     let url: URL
     let take: Take
     @State var options: Options
+    let model: CameraModel
+    @State private var enteredTarget: String?
+    @State private var targetDraft = ""
+    @State private var askingTarget = false
+    private var target: String {
+        (enteredTarget ?? take.targetName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     let endingMissing: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
@@ -29,7 +36,6 @@ struct Review: View {
     @State private var busy = false
     @State private var playing = false
     @State private var showingLayout = false
-    @State private var adjustingSlow = false
     @State private var problem = ""
     @State private var silent = false
     @State private var shared: URL?
@@ -42,6 +48,7 @@ struct Review: View {
     @State private var photosDenied = false
 
     private struct Edits: Equatable {
+        let target: String
         let cut: Cut
         let layout: Layout
         let options: Options
@@ -49,21 +56,76 @@ struct Review: View {
         let full, left, ending, showTarget: Bool
     }
     private var edits: Edits {
-        Edits(cut: cut, layout: layout, options: options, wide: wideOverride,
+        Edits(target: target, cut: cut, layout: layout, options: options, wide: wideOverride,
               fill: fillOverride, full: full, left: bubbleLeft, ending: includeEnding, showTarget: showTarget)
     }
     @State private var baseline: Edits?
-    private var changed: Bool { baseline.map { $0 != edits } ?? false }
-    @State private var expires: Date?
-    private var expired: Bool { expires.map { $0 <= Date() } ?? false }
-    private var leaveMessage: String {
-        if expired { return "This original has expired and will be removed when you leave." }
-        return "The original stays in Recent clips until it expires."
+    @AppStorage(Options.advancedKey) private var advanced = false
+    @AppStorage("reviewLook") private var storedLook = Data()
+
+    // Keep capture settings and clip-specific timing out of the reusable look.
+    private struct SavedLook: Codable {
+        var layout: String?
+        var wide, fill, full, left: Bool?
+        var scopeCrosshair, handheldCrosshair: Bool?
+        var ink: Ink?
     }
-    @State private var confirmLeave = false
+
+    // Explicit changes in Mods supersede the corresponding export override.
+    static func syncMods(from old: Options, to new: Options) {
+        let defaults = UserDefaults.standard
+        guard let data = defaults.data(forKey: "reviewLook"),
+              var look = try? JSONDecoder().decode(SavedLook.self, from: data) else { return }
+        if new.ink != old.ink { look.ink = nil }
+        if new.decoration != old.decoration { look.scopeCrosshair = nil }
+        if new.face != old.face && new.face != .off { look.layout = nil }
+        if let updated = try? JSONEncoder().encode(look) { defaults.set(updated, forKey: "reviewLook") }
+    }
+
+    private var lastLook: SavedLook {
+        (try? JSONDecoder().decode(SavedLook.self, from: storedLook)) ?? SavedLook()
+    }
+
+    private func restoreLook() {
+        let look = lastLook
+        layout = take.initialLayout
+        if let name = look.layout, let choice = Layout(rawValue: name), choice != .original {
+            layout = !plan.hasFace && (choice == .bubble || choice.split) ? .stats : choice
+        }
+        wideOverride = look.wide
+        fillOverride = look.fill
+        full = take.scope != nil && look.full == true
+        bubbleLeft = look.left == true
+        // Clip options come from the recording. A per-clip edit must never
+        // override the player's next choice in Mods or an accepted host code.
+        if model.host?[.both] == true && plan.hasFace && layout.fullFramePreview {
+            layout = take.initialLayout
+        }
+        if model.host?[.crosshair] != true {
+            options.decoration = take.scope == nil ? look.handheldCrosshair ?? false : look.scopeCrosshair ?? options.decoration
+        }
+        if take.scope != nil, let ink = look.ink { options.ink = ink }
+    }
+
+    private func rememberLook() {
+        guard let baseline else { return }
+        var look = lastLook
+        if layout != baseline.layout && (plan.hasFace || !take.dual) { look.layout = layout.rawValue }
+        if wideOverride != baseline.wide { look.wide = wideOverride }
+        if fillOverride != baseline.fill { look.fill = fillOverride }
+        if full != baseline.full { look.full = full }
+        if bubbleLeft != baseline.left { look.left = bubbleLeft }
+        if options.decoration != baseline.options.decoration {
+            if take.scope == nil { look.handheldCrosshair = options.decoration }
+            else { look.scopeCrosshair = options.decoration }
+        }
+        if options.ink != baseline.options.ink { look.ink = options.ink }
+        if let data = try? JSONEncoder().encode(look) { storedLook = data }
+        self.baseline = edits
+    }
+
     @State private var editInk = false
     @State private var loading = true
-    @State private var confirmDiscard = false
     @State private var failed = false
     @State private var generation = 0
     @State private var wideOverride: Bool?
@@ -82,7 +144,7 @@ struct Review: View {
     }
     var plan: Plan {
         var editedTake = take
-        if !showTarget { editedTake.targetName = nil }
+        editedTake.targetName = showTarget && !target.isEmpty ? target : nil
         return Plan(take: editedTake, options: options, layout: layout, cut: cut, wideOverride: wideOverride,
              full: full, ending: includeEnding ? ending : nil, bubbleLeft: bubbleLeft, fillOverride: fillOverride,
              handheldCrosshair: take.scope == nil && options.decoration)
@@ -109,32 +171,32 @@ struct Review: View {
                             refresh()
                         }.buttonStyle(SplashButton(fill: .cream))
                     }
-                    Button("Leave review", role: .destructive) { confirmDiscard = true }
-                        .foregroundStyle(Color.warning).buttonStyle(SplashButton(fill: .cream))
+                    exitButton.buttonStyle(SplashButton(fill: .white))
                 }
             } else {
-                if expanded || viewingTurn != 0 {
+                if expanded {
                     largePreview
+                } else if viewingTurn != 0 {
+                    sidewaysReview
                 } else {
-                    if typeSize.isAccessibilitySize || editing || take.stopNotice != nil || silent || endingMissing {
-                        GeometryReader { geo in
-                            ScrollView {
-                                reviewContent(previewHeight: max(175, geo.size.height * (editing ? 0.30 : 0.42))).frame(minHeight: geo.size.height)
-                            }.background(SplashBackdrop())
-                        }
-                    } else {
-                        reviewContent()
-                    }
+                    reviewScreen
                 }
             }
         }
-        .alert("Discard edits? " + leaveMessage, isPresented: $confirmDiscard) {
+        .alert("Target name", isPresented: $askingTarget) {
+            TextField("Target name", text: $targetDraft)
+            Button("Save") {
+                let name = targetDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return }
+                enteredTarget = name
+                model.updateTarget(name)
+                showTarget = true
+                refresh()
+                save()
+            }.disabled(targetDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Save without a name") { save(skipTarget: true) }
             Button("Cancel", role: .cancel) {}
-            Button("Leave review", role: .destructive) { done() }
-        }
-        .confirmationDialog((changed ? "Discard edits? " : "Leave review? ") + leaveMessage,isPresented:$confirmLeave,titleVisibility:.visible) {
-            Button("Leave review",role:.destructive) { pause(); player.replaceCurrentItem(with:nil); done() }
-        }
+        } message: { Text("your host asked for this.") }
         .alert(sharing ? "Couldn’t share the clip" : "Couldn’t save the clip", isPresented: $saveFailed) {
             if photosDenied {
                 Button("Open Settings") {
@@ -157,7 +219,7 @@ struct Review: View {
             }
         }
         .sheet(isPresented:$showingShare) { if let shared { Share(url:shared) } }
-        .sheet(isPresented:$editInk,onDismiss:{ refresh() }) { InkEditor(ink: $options.ink, enabled: $options.decoration) }
+        .sheet(isPresented:$editInk,onDismiss:{ refresh() }) { CameraEditor(ink: $options.ink, enabled: $options.decoration, turn: viewingTurn) }
         .onChange(of: busy && phase == .active) { _, awake in
             UIApplication.shared.isIdleTimerDisabled = awake
         }
@@ -168,13 +230,11 @@ struct Review: View {
             }
         }
         .onAppear {
-            if let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
-                expires = date.addingTimeInterval(RecentClips.lifetime)
-            }
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             followPhone()
             #if DEBUG && targetEnvironment(simulator)
-            if CommandLine.arguments.contains("-fullReview") { viewingTurn = take.turn }
+            if CommandLine.arguments.contains("-fullReview") { viewingTurn = take.turn; expanded = true }
+            if CommandLine.arguments.contains("-sideReview") { viewingTurn = take.turn }
             #endif
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
@@ -187,19 +247,12 @@ struct Review: View {
         }
     }
 
-    private var previewSurface: some View {
-        PlayerSurface(player: player)
-            .aspectRatio(plan.size, contentMode: .fit)
-            .background(Color.black)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-    }
-
     private var largePreview: some View {
         CameraCanvas(turn: viewingTurn) { safe in
             ZStack {
-                Color.black
+                SplashBackdrop()
                 PlayerSurface(player: player).aspectRatio(plan.size, contentMode: .fit)
-                if loading { ProgressView().tint(.white) }
+                if loading { ProgressView().tint(.navy).toolBubble() }
                 else if !playing {
                     Image(systemName: "play.fill").toolBubble(.tangerine)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(safe).padding(14)
@@ -209,15 +262,13 @@ struct Review: View {
             .accessibilityLabel(playing ? "Pause" : "Play selection")
             .accessibilityAction { playback() }
             .overlay(alignment: .top) {
-                if !playing && viewingTurn != 0 && editing {
-                    formatPicker.frame(width: 272).background(Color.cream, in: Capsule())
-                        .padding(safe).padding(14)
+                if !playing && viewingTurn != 0 && editing && advanced && showingLayout {
+                    formatPicker.frame(width: 260).padding(safe).padding(14)
                 }
             }
             .overlay(alignment: .topLeading) {
                 Button {
                     expanded = false
-                    viewingTurn = 0
                 } label: { Image(systemName: "arrow.down.right.and.arrow.up.left").toolBubble() }
                 .accessibilityLabel("Return to review")
                 .padding(safe).padding(14)
@@ -229,298 +280,425 @@ struct Review: View {
                         .padding(safe).padding(14)
                 }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if viewingTurn != 0 {
-                    VStack(spacing: 4) {
-                        Button(editing ? "Return to edits" : "Edit") {
-                            pause()
-                            expanded = false
-                            viewingTurn = 0
-                            editing = true
-                        }.buttonStyle(SplashButton(fill: .cream, compact: true))
-                        exportActions(compact: true)
-                        Button("Done", action: leave).buttonStyle(SplashButton(fill: .cream, compact: true))
-                    }.disabled(loading || duration == 0).padding(safe).padding(14)
-                }
-            }
         }
     }
 
-    private var formatPicker: some View {
-        Picker("Video format", selection: Binding(get: { plan.wide }, set: { value in
-            wideOverride = value
-            refresh()
-        })) {
-            Text("Vertical  9:16").tag(false)
-            Text("Landscape  16:9").tag(true)
-        }.pickerStyle(.segmented).padding(.horizontal, 18)
+    private var sidewaysReview: some View {
+        CameraCanvas(turn: viewingTurn) { safe in
+            HStack(spacing: 14) {
+                preview
+                Group {
+                    if editing {
+                        editorPanel
+                    } else {
+                        ScrollView {
+                            VStack(spacing: 12) {
+                                header
+                                notices.padding(.horizontal, 14)
+                                footer
+                            }.padding(.vertical, 6)
+                        }.scrollBounceBehavior(.basedOnSize)
+                    }
+                }
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .frame(width: editing ? 346 : 300)
+            }
+            .padding(safe).padding(.horizontal, 12).padding(.vertical, 14)
+            .font(.brandLabel).foregroundStyle(Color.navy)
+            .background(SplashBackdrop()).tint(.navy)
+        }
     }
 
-    private func reviewContent(previewHeight: CGFloat? = nil) -> some View {
-        VStack(spacing: 10) {
-            HStack {
-                BrandTitle(text: editing ? "Edit clip" : "Preview").dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                Spacer()
-                Text(String(format: "%.1f s", cut.duration + endingLength))
-                    .font(.headlineBrand(17)).monospacedDigit()
-                    .padding(.horizontal, 14).frame(minHeight: 34)
-                    .sticker(Capsule(), fill: .sky, depth: 2, line: 2)
-            }.padding(.horizontal, 20).padding(.top, 6)
-            if editing { framing }
-            previewSurface
-                .frame(height: previewHeight)
-                .frame(maxWidth: .infinity, maxHeight: previewHeight ?? .infinity)
-                .overlay(alignment: .leading) {
-                    Group {
-                        if loading { ProgressView().tint(.navy).padding().background(Color.cream, in: Circle()) }
-                        else if !playing { Image(systemName: "play.fill").toolBubble(.tangerine) }
-                    }.padding(.leading, 6)
+    private var exitTitle: String { action == nil ? "start over" : "back" }
+
+    private func leave() {
+        pause()
+        rememberLook()
+        player.replaceCurrentItem(with: nil)
+        done()
+    }
+
+    private var reviewScreen: some View {
+        VStack(spacing: 14) {
+            if editing {
+                GeometryReader { geo in
+                    VStack(spacing: 14) {
+                        preview
+                        // Keep the tabs and preview still when optional tools appear.
+                        editorPanel
+                            .frame(height: advanced ? min(386, geo.size.height * 0.59) : nil)
+                            .layoutPriority(1)
+                    }
+                }.padding(.horizontal, 16)
+            } else {
+                header
+                GeometryReader { geo in
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            let extraCopy: CGFloat = options.saveCleanCopy && !saved ? 48 : 0
+                            preview.frame(height: max(150, geo.size.height - 10 - extraCopy))
+                            notices
+                        }.padding(.horizontal, 16).padding(.vertical, 5)
+                    }.scrollBounceBehavior(.basedOnSize)
                 }
-                .padding(.horizontal, 16)
-                .contentShape(Rectangle()).onTapGesture { playback() }
-                .accessibilityLabel(playing ? "Pause" : "Play selection")
-                .accessibilityAddTraits(.isButton).accessibilityAction { playback() }
-                .overlay(alignment: .topTrailing) {
-                    Button { expanded = true } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right").toolBubble()
-                    }.padding(.trailing, 22).padding(.top, 6).accessibilityLabel("Full screen")
-                }
-            if endingMissing { Text("Selfie ending unavailable. Your main clip is safe.").font(.brandDetail).foregroundStyle(Color.warning) }
-            if let notice = take.stopNotice {
-                Text(notice).font(.body).foregroundStyle(Color.warning).padding(.horizontal)
+                footer
             }
-            if silent { Text("This clip has no audio.").font(.brandDetail).foregroundStyle(Color.warning) }
-            VStack(spacing: 8) {
-                if editing {
-                    Picker("Editing tools", selection: $showingLayout) {
-                        Text("Timing").tag(false)
-                        Text("Layout").tag(true)
-                    }.pickerStyle(.segmented)
-                    if showingLayout {
-                        if ending != nil {
-                            Toggle("Include my ending", isOn: $includeEnding)
-                                .tint(.sky).onChange(of: includeEnding) { _, _ in refresh() }
-                        }
-                        layouts
-                        if let name = take.targetName, !name.isEmpty {
-                            Toggle("Target name · \(name)", isOn: $showTarget)
-                                .onChange(of: showTarget) { _, _ in refresh() }
-                        }
-                    } else { trim }
-                    Button("Back to preview") { pause(); editing = false }
-                        .buttonStyle(SplashButton())
-                } else {
-                    HStack {
-                        Button { pause(); editing = true } label: {
-                            Label("Edit", systemImage: "slider.horizontal.3")
-                        }.disabled(loading || duration == 0)
-                        Spacer()
-                        Button("Done", action: leave)
-                    }.buttonStyle(SplashButton(fill: .cream, compact: true))
-                    exportActions(compact: false)
-                }
-            }.padding(14).cardSurface().padding(.horizontal, 16).padding(.vertical, 6)
         }
+        .padding(.vertical, 10)
         .font(.brandLabel).foregroundStyle(Color.navy)
         .background(SplashBackdrop()).tint(.navy)
     }
 
-    @ViewBuilder private var framing: some View {
-        formatPicker
-        if take.scope != nil || plan.wide != (take.turn != 0) || plan.hasFace {
-            HStack(spacing: 10) {
-                if take.scope != nil {
-                    Picker("Framing", selection: $full) {
-                        Text("Scope").tag(false)
-                        Text("Full").tag(true)
-                    }.onChange(of: full) { _,_ in refresh() }
+    private var editorPanel: some View {
+        VStack(spacing: viewingTurn == 0 ? 10 : 7) {
+            header
+            if advanced {
+                ScrollView {
+                    editorContents
                 }
-                if !plan.scoped {
-                    Picker("Picture size", selection: Binding(get: { plan.fillsRear }, set: { value in
-                        fillOverride = value
-                        refresh()
-                    })) {
-                        Text("Fit").tag(false)
-                        Text("Fill").tag(true)
-                    }
-                    .disabled(plan.wide == (take.turn != 0) && !layout.split)
+                .scrollBounceBehavior(.basedOnSize)
+                .id(showingLayout)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    editorContents.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { editorContents }
                 }
-            }.pickerStyle(.segmented).padding(.horizontal, 18)
-        }
-    }
-
-    private func leave() {
-        pause()
-        if changed || expired { confirmLeave = true }
-        else { player.replaceCurrentItem(with: nil); done() }
-    }
-
-    @ViewBuilder private func exportActions(compact: Bool) -> some View {
-        if saved && missingCopy {
-            Text("The extra landscape copy couldn’t be saved.")
-                .font(.brandDetail).foregroundStyle(Color.navy).padding(6).background(Color.cream, in: RoundedRectangle(cornerRadius: 8))
-        } else if !saved && take.turn != 0 && !compact {
-            Text("Also saves a plain landscape copy.").font(.brandDetail)
-        }
-        if saved {
-            HStack(spacing: 6) {
-                Text("Saved")
-                Image(systemName: "checkmark.circle.fill")
             }
-            .font(.headlineBrand(compact ? 15 : 18)).foregroundStyle(Color.navy)
-            .padding(.horizontal, 16).frame(maxWidth: compact ? nil : .infinity, minHeight: 46)
-            .sticker(Capsule(), fill: .sky)
-            .accessibilityElement(children: .ignore).accessibilityLabel("Saved to Photos")
-        } else {
-            Button { save() } label: {
-                Label("Save to Photos", systemImage: "photo.on.rectangle")
-                    .frame(maxWidth: compact ? nil : .infinity)
-            }.buttonStyle(SplashButton(compact: compact))
-                .disabled(loading || duration == 0)
+            Divider()
+            footer
         }
+        .padding(.horizontal, 14).padding(.vertical, viewingTurn == 0 ? 12 : 9)
+        .cardSurface()
+    }
+
+    private var editorContents: some View {
+        VStack(spacing: 10) {
+            notices
+            if advanced && showingLayout { layouts } else { trim }
+        }
+        .padding(.trailing, 3).padding(.vertical, 4)
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            if editing && advanced {
+                SplashSegments("Edit", selection: $showingLayout, [(false, "timing"), (true, "look")])
+            } else {
+                BrandTitle(text: editing ? "trim" : "got it.", size: editing || viewingTurn != 0 ? 30 : 36)
+                Spacer()
+                Text(String(format: "%.1f s", cut.duration + endingLength))
+                    .font(.headlineBrand(17)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 10).frame(minHeight: 34)
+                    .sticker(Capsule(), fill: .sky, depth: 2, line: 2)
+            }
+            Button { expanded = true } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right").toolBubble(.white)
+            }.accessibilityLabel("Full screen")
+            shareButton
+        }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.horizontal, editing ? 0 : 18)
+    }
+
+    private var shareButton: some View {
         Button { save(shareOnly: true) } label: {
-            Label("Share", systemImage: "square.and.arrow.up")
-        }.buttonStyle(SplashButton(fill: .cream, compact: true))
-            .disabled(loading || duration == 0)
+            Image(systemName: "square.and.arrow.up").toolBubble(.white)
+        }.accessibilityLabel("Share").disabled(loading || duration == 0)
     }
 
-    func layoutSymbol(_ choice: Layout) -> String {
-        switch choice {
-        case .stats: return "chart.bar.fill"
-        case .clean, .original: return plan.wide ? "rectangle" : "rectangle.portrait"
-        case .bubble: return "person.crop.circle"
-        case .reaction: return plan.wide ? "rectangle.split.2x1" : "rectangle.split.1x2"
-        }
+    private var preview: some View {
+        PlayerSurface(player: player)
+            .aspectRatio(plan.size, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .sticker(RoundedRectangle(cornerRadius: 14), fill: .cream, depth: 2, line: 2)
+            .overlay {
+                if loading { ProgressView().tint(.navy).toolBubble() }
+                else if !playing { Image(systemName: "play.fill").toolBubble(.tangerine) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle()).onTapGesture { playback() }
+            .accessibilityLabel(playing ? "Pause" : "Play selection")
+            .accessibilityAddTraits(.isButton).accessibilityAction { playback() }
     }
 
-    private func layoutTitle(_ choice: Layout) -> String {
-        if choice == .clean { return "No stats" }
-        guard take.dual else { return choice.rawValue }
-        switch choice {
-        case .stats: return "Stats"
-        case .reaction: return take.scope != nil ? Face.split.rawValue : "Reaction"
-        default: return choice.rawValue.capitalized
-        }
+    @ViewBuilder private var notices: some View {
+        Group {
+            if endingMissing { Text("Selfie ending unavailable. Your main clip is safe.") }
+            if let notice = take.stopNotice { Text(notice) }
+            if silent { Text("This clip has no audio.") }
+            if saved && missingCopy { Text("The clean copy couldn’t be saved.") }
+        }.font(.brandDetail).foregroundStyle(Color.warning)
+        if !saved && options.saveCleanCopy { Text("Also saves a clean rear-camera copy.").font(.brandDetail) }
     }
 
-    var layouts: some View {
-        VStack(spacing:6) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize >= .xxLarge ? 1 : 2), spacing: 8) {
-                ForEach(Layout.allCases.filter { $0 != .original && (plan.hasFace || ($0 != .reaction && $0 != .bubble)) }, id: \.self) { choice in
+    private var footer: some View {
+        VStack(spacing: 10) {
+            if editing {
+                HStack(spacing: 12) {
+                    Button { pause(); rememberLook(); editing = false } label: {
+                        Label("back", systemImage: "chevron.left").frame(maxWidth: .infinity, minHeight: 50)
+                    }.buttonStyle(SplashButton(fill: .white))
+                    saveButton
+                }
+            } else {
+                saveButton
+                let row = typeSize >= .xxLarge || viewingTurn != 0 ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+                row {
+                    exitButton
+                    editButton
+                }.buttonStyle(SplashButton(fill: .white))
+                Text("every clip stays in recent clips for 48 hours.")
+                    .font(.brandDetail).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.horizontal, editing ? 0 : 18)
+    }
+
+    private var exitButton: some View {
+        Button(action: leave) {
+            Label(exitTitle, systemImage: action == nil ? "arrow.counterclockwise" : "chevron.left")
+                .frame(maxWidth: .infinity)
+        }.accessibilityHint(action == nil ? "Return to the camera without saving to Photos" : "Return to Recent clips")
+    }
+
+    private var editButton: some View {
+        Button {
+            pause()
+            expanded = false
+            showingLayout = false
+            editing = true
+        } label: {
+            Label("edit", systemImage: "slider.horizontal.3")
+                .frame(maxWidth: .infinity)
+        }.disabled(loading || duration == 0)
+    }
+
+    private var saveButton: some View {
+        Button { save() } label: {
+            Label(saved ? "saved" : "save", systemImage: saved ? "checkmark.circle.fill" : "square.and.arrow.down")
+                .font(.headlineBrand(editing ? 20 : 22)).frame(maxWidth: .infinity, minHeight: editing ? 50 : 54)
+        }.buttonStyle(SplashButton(fill: saved ? .sky : .tangerine))
+            .accessibilityLabel(saved ? "Saved to Photos" : "Save to Photos")
+            .disabled(saved || loading || duration == 0)
+    }
+
+    private var formatPicker: some View {
+        SplashSegments("Video format", selection: Binding(get: { plan.wide }, set: {
+            guard plan.wide != $0 else { return }
+            wideOverride = $0
+            refresh()
+        }), [(false, "vertical"), (true, "landscape")])
+    }
+
+    private var layouts: some View {
+        VStack(spacing: 12) {
+            let choices: [Layout] = plan.hasFace ? [.clean, .stats, .bubble, .reaction] : [.clean, .stats]
+            let columns = typeSize >= .xxLarge ? 2 : choices.count
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns), spacing: 10) {
+                ForEach(choices, id: \.self) { choice in
                     Button {
+                        guard layout != choice else { return }
                         layout = choice
                         refresh()
                     } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: layoutSymbol(choice)).font(.system(size: 18)).frame(width: 24).accessibilityHidden(true)
-                            Text(layoutTitle(choice)).font(.headlineBrand(17)).fixedSize(horizontal: false, vertical: true)
-                            Spacer()
-                            Image(systemName: "checkmark.circle.fill")
-                                .opacity(layout == choice ? 1 : 0).accessibilityHidden(true)
-                        }.padding(.horizontal,8).frame(minHeight:44)
-                            .sticker(RoundedRectangle(cornerRadius: 15),
-                                     fill: layout == choice ? .sky : .cream, depth: 0, line: 2)
-                    }.foregroundStyle(Color.navy)
-                    .accessibilityAddTraits(layout == choice ? .isSelected : [])
+                        VStack(spacing: 4) {
+                            LayoutPicture(choice: choice, wide: plan.wide, left: bubbleLeft && take.scope != nil)
+                            Text(choice.split ? "split" : choice.rawValue)
+                                .font(.headlineBrand(16)).lineLimit(1).minimumScaleFactor(0.7)
+                        }.padding(6).frame(maxWidth: .infinity)
+                            .sticker(RoundedRectangle(cornerRadius: 14),
+                                     fill: layout == choice ? .sky : .white, depth: 2, line: 2)
+                    }.accessibilityAddTraits(layout == choice ? .isSelected : [])
                 }
+            }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            formatPicker
+            if take.scope != nil {
+                SplashSegments("Framing", selection: $full, [(false, "scope"), (true, "full")])
+                    .onChange(of: full) { _, _ in refresh() }
             }
-            if plan.hasFace && take.scope != nil {
-                ZStack {
-                    if layout == .bubble {
-                        Picker("Bubble corner", selection: $bubbleLeft) {
-                            Text("Upper left").tag(true)
-                            Text("Upper right").tag(false)
-                        }.pickerStyle(.segmented).onChange(of: bubbleLeft) { _, _ in refresh() }
-                    } else {
-                        Text(layout == .reaction ? "Rear and front cameras" : "Rear camera only")
-                            .font(.brandDetail).foregroundStyle(Color.navy.opacity(0.75))
-                    }
-                }.frame(height: 32)
+            if layout == .bubble && take.scope != nil {
+                SplashSegments("Bubble corner", selection: $bubbleLeft, [(true, "upper left"), (false, "upper right")])
+                    .onChange(of: bubbleLeft) { _, _ in refresh() }
             }
-            let row = typeSize >= .xxLarge ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 8))
-            row {
-                Toggle("Crosshair in clip", isOn: $options.decoration)
-                    .tint(.sky).onChange(of: options.decoration) { _, _ in refresh() }
-                HStack(spacing: 0) {
+            if !plan.scoped && (layout.split || plan.wide != (take.turn != 0)) {
+                SplashSegments("Picture size", selection: Binding(get: { plan.fillsRear }, set: {
+                    guard plan.fillsRear != $0 else { return }
+                    fillOverride = $0
+                    refresh()
+                }), [(false, "fit"), (true, "fill")])
+            }
+            VStack(spacing: 8) {
+                HStack {
+                    Toggle("crosshair", isOn: $options.decoration)
+                        .onChange(of: options.decoration) { _, _ in refresh() }
                     if take.scope != nil {
                         Button { pause(); editInk = true } label: {
                             Image(systemName: "paintbrush").frame(width: 44, height: 44)
                         }.accessibilityLabel("Edit crosshair")
                     }
-                    Menu {
-                        Toggle("Date and time", isOn: $options.showTimestamp)
-                    } label: {
-                        Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
-                    }.accessibilityLabel("More clip options")
                 }
-            }
-            .onChange(of: options.showTimestamp) { _, _ in refresh() }
+                if ending != nil {
+                    Toggle("my face at the end", isOn: $includeEnding)
+                        .onChange(of: includeEnding) { _, _ in refresh() }
+                }
+                if !target.isEmpty {
+                    Toggle("Target name · \(target)", isOn: $showTarget)
+                        .onChange(of: showTarget) { _, _ in refresh() }
+                }
+                Toggle("date and time", isOn: $options.showTimestamp)
+                    .onChange(of: options.showTimestamp) { _, _ in refresh() }
+                if let host = model.host,
+                   (host[.date] && !options.showTimestamp) ||
+                   (host[.crosshair] && !options.decoration) ||
+                   (host[.target] && !showTarget) ||
+                   (host[.ending] && ending != nil && !includeEnding) ||
+                   (host[.both] && plan.hasFace && layout.fullFramePreview) {
+                    HostNote()
+                }
+            }.tint(.sky).padding(10).background(Color.cream, in: RoundedRectangle(cornerRadius: 14))
         }
     }
-    var trim: some View {
-        VStack(spacing:12) {
-            Picker("Select range",selection:$adjustingSlow) {
-                Text("Trim").tag(false)
-                Text("Slow-mo").tag(true)
-            }.pickerStyle(.segmented)
-            if !adjustingSlow && cut.speed != 1 {
-                HStack {
-                    Text(String(format: "Slow-mo · %g×", cut.speed)).font(.brandLabel)
-                    Spacer()
-                    Button("Reset speed") { cut.speed = 1; refreshTimeline() }
-                        .buttonStyle(SplashButton(fill: .cream, compact: true))
+
+    private var trim: some View {
+        VStack(spacing: viewingTurn == 0 && typeSize < .xxLarge ? 12 : 7) {
+            if advanced {
+                let row = typeSize >= .xxLarge ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 8))
+                row {
+                    Text("slow-mo").font(.headlineBrand(16)).fixedSize().dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    HStack(spacing: 6) {
+                        speedButton("off", 1)
+                        speedButton("half", 0.5)
+                        speedButton("quarter", 0.25)
+                    }
                 }
             }
-            if adjustingSlow {
-                Picker("Playback speed",selection:$cut.speed) {
-                    Text("1×").tag(1.0)
-                    Text("0.5×").tag(0.5)
-                    Text("0.25×").tag(0.25)
-                }.pickerStyle(.segmented).onChange(of:cut.speed) { _,_ in refreshTimeline() }
-            }
-            HStack {
-                Text(String(format:"%.2fs",adjustingSlow ? cut.from : cut.start))
-                Spacer()
-                Button(playing ? "pause" : "preview selection") { playback() }.buttonStyle(SplashButton(fill: .cream, compact: true)).disabled(loading)
-                Spacer()
-                Text(String(format:"%.2fs",adjustingSlow ? cut.to : cut.end))
-            }.font(.brandDetail.monospacedDigit())
+            times(cut.start, cut.end)
             GeometryReader { geo in
                 let width = max(1, geo.size.width - 52)
-                let lo = width * (adjustingSlow ? cut.from : cut.start) / max(0.001,duration)
-                let hi = width * (adjustingSlow ? cut.to : cut.end) / max(0.001,duration)
-                ZStack(alignment:.leading) {
+                let scale = width / max(duration, 0.001)
+                let lo = cut.start * scale
+                let hi = cut.end * scale
+                ZStack(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: 12).fill(Color.cream)
-                    HStack(spacing:0) {
-                        ForEach(0..<41,id:\.self) { i in
-                            Rectangle().fill(Color.navy.opacity(0.55)).frame(width:1,height:i%5 == 0 ? 22 : 10).frame(maxWidth:.infinity)
+                    HStack(spacing: 0) {
+                        ForEach(0..<41, id: \.self) { i in
+                            Rectangle().fill(Color.navy.opacity(0.55))
+                                .frame(width: 1, height: i % 5 == 0 ? 22 : 10).frame(maxWidth: .infinity)
                         }
+                    }.padding(.horizontal, 26).frame(height: 46)
+                    Rectangle().fill(Color.tangerine.opacity(0.25))
+                        .frame(width: max(0, hi-lo), height: 46).offset(x: lo+26)
+                    grip(.start, scale).offset(x: lo)
+                    grip(.end, scale).offset(x: hi+26)
+                    if cut.speed != 1 {
+                        let span = max(0, (cut.to-cut.from)*scale)
+                        HStack(spacing: 0) {
+                            grip(.from, scale)
+                            Color.sky.frame(width: span, height: 46)
+                                .overlay { if span > 24 { Image(systemName: "arrow.left.and.right").font(.system(size: 16, weight: .bold)) } }
+                                .contentShape(Rectangle())
+                                .gesture(drag(.move, scale))
+                            grip(.to, scale)
+                        }
+                        .background(Color.sky, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.navy, lineWidth: 2).allowsHitTesting(false))
+                        .overlay {
+                            if span < 24 {
+                                Image(systemName: "arrow.left.and.right").font(.system(size: 12, weight: .bold))
+                                    .frame(width: 24, height: 40)
+                                    .background(Color.sky).contentShape(Rectangle())
+                                    .gesture(drag(.move, scale))
+                            }
+                        }
+                        .offset(x: cut.from*scale, y: 46)
                     }
-                    Rectangle().fill(Color.sky.opacity(0.35)).frame(width:max(0,hi-lo)).offset(x:lo+26)
-                    handle(true,width:width).offset(x:lo)
-                    handle(false,width:width).offset(x:hi+26)
-                }.coordinateSpace(name:"strip")
-            }.frame(height:46)
+                }
+            }.coordinateSpace(name: "timeline").frame(height: cut.speed == 1 ? 46 : 92)
+            if advanced {
+                if cut.speed != 1 {
+                    times(cut.from, cut.to).foregroundStyle(Color.blue)
+                } else {
+                    HStack {
+                        Text(typeSize >= .xxLarge ? "Drag to trim" : "Drag the orange handles to trim.").font(.brandDetail)
+                        Spacer(minLength: 4)
+                        Text(String(format: "%.1f s", cut.duration + endingLength))
+                            .font(.headlineBrand(16)).monospacedDigit().fixedSize()
+                            .padding(.horizontal, 10).frame(minHeight: 30)
+                            .background(Color.sky.opacity(0.2), in: Capsule())
+                    }.padding(.top, 4)
+                }
+            }
         }
     }
-    func handle(_ first: Bool,width: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 10).fill(Color.tangerine).frame(width: 26)
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.navy, lineWidth: 2))
+
+    private func times(_ start: Double, _ end: Double) -> some View {
+        HStack {
+            Text(String(format: "%.2fs", start))
+            Spacer()
+            Text(String(format: "%.2fs", end))
+        }.font(.brandDetail.monospacedDigit()).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private func speedButton(_ title: String, _ rate: Double) -> some View {
+        Button {
+            guard cut.speed != rate else { return }
+            cut.speed = rate
+            refreshTimeline()
+        } label: {
+            Text(title).font(.headlineBrand(15)).lineLimit(1).minimumScaleFactor(0.6)
+                .padding(.horizontal, 3).frame(maxWidth: .infinity, minHeight: 44)
+                .sticker(RoundedRectangle(cornerRadius: 12), fill: cut.speed == rate ? .sky : .white, depth: 2, line: 2)
+        }.dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .accessibilityAddTraits(cut.speed == rate ? .isSelected : [])
+    }
+
+    private enum RangePart: String { case start, end, from = "slow-mo start", to = "slow-mo end", move }
+    @State private var dragOrigin: Cut?
+
+    private func grip(_ part: RangePart, _ scale: CGFloat) -> some View {
+        let trim = part == .start || part == .end
+        return RoundedRectangle(cornerRadius: 10).fill(trim ? Color.tangerine : Color.sky)
+            .frame(width: 26, height: 46)
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(trim ? Color.navy : .clear, lineWidth: 2))
             .overlay(Capsule().fill(Color.navy).frame(width: 3, height: 20))
-            .gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("strip")).onChanged { drag in
-                pause()
-                let value = duration * (drag.location.x - (first ? 13 : 39)) / width
-                let gap = min(0.25,duration)
-                if adjustingSlow {
-                    if first { cut.from = max(cut.start,min(cut.to-gap,value)) }
-                    else { cut.to = min(cut.end,max(cut.from+gap,value)) }
-                } else {
-                    if first { cut.start = max(0,min(cut.end-gap,value)) }
-                    else { cut.end = min(duration,max(cut.start+gap,value)) }
-                    cut.from = max(cut.start,min(cut.from,cut.end-gap))
-                    cut.to = min(cut.end,max(cut.to,cut.from+gap))
-                }
-            }.onEnded { _ in refreshTimeline() })
+            .gesture(drag(part, scale))
+            .accessibilityLabel(part.rawValue)
+            .accessibilityAdjustableAction { direction in
+                adjust(part, cut, direction == .increment ? 0.1 : -0.1)
+                refreshTimeline()
+            }
+    }
+
+    private func drag(_ part: RangePart, _ scale: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("timeline")).onChanged { event in
+            pause()
+            let origin = dragOrigin ?? cut
+            dragOrigin = origin
+            adjust(part, origin, event.translation.width / scale)
+        }.onEnded { _ in
+            dragOrigin = nil
+            refreshTimeline()
+        }
+    }
+
+    private func adjust(_ part: RangePart, _ origin: Cut, _ delta: Double) {
+        let gap = min(0.25, duration)
+        var next = origin
+        switch part {
+        case .start: next.start = max(0, min(origin.end-gap, origin.start+delta))
+        case .end: next.end = min(duration, max(origin.start+gap, origin.end+delta))
+        case .from: next.from = max(origin.start, min(origin.to-gap, origin.from+delta))
+        case .to: next.to = min(origin.end, max(origin.from+gap, origin.to+delta))
+        case .move:
+            let shift = max(origin.start-origin.from, min(origin.end-origin.to, delta))
+            next.from += shift
+            next.to += shift
+        }
+        if part == .start || part == .end {
+            let span = min(max(gap, origin.to-origin.from), next.end-next.start)
+            next.from = max(next.start, min(origin.from, next.end-span))
+            next.to = min(next.end, next.from+span)
+        }
+        cut = next
     }
 
     func pause() { playing = false; player.pause() }
@@ -563,13 +741,14 @@ struct Review: View {
                     guard !Task.isCancelled, generation == token else { return }
                     ending = reaction
                     duration = length
-                    cut = Cut(start:0,end:length,from:length*0.375,to:length*0.625)
-                    layout = take.initialLayout
-                    // Handheld starts clean even when the user enables crosshairs for Scope.
-                    if take.scope == nil { options.decoration = false }
+                    let halfSpan = min(length / 2, max(0.125, length / 8))
+                    cut = Cut(start: 0, end: length, from: length / 2 - halfSpan, to: length / 2 + halfSpan)
+                    restoreLook()
                     baseline = edits
                     editing = action == .edit
                     #if DEBUG && targetEnvironment(simulator)
+                    if CommandLine.arguments.contains("-timing") { editing = true }
+                    if CommandLine.arguments.contains("-slow") && advanced { cut.speed = 0.5 }
                     if CommandLine.arguments.contains("-saveAs") { editing = true; showingLayout = true }
                     if CommandLine.arguments.contains("-crosshair") { options.decoration = true }
                     if CommandLine.arguments.contains("-cleanPreview") { layout = .clean }
@@ -615,9 +794,15 @@ struct Review: View {
             }
         }
     }
-    func save(omitEnding: Bool = false, shareOnly: Bool = false) {
+    func save(omitEnding: Bool = false, shareOnly: Bool = false, skipTarget: Bool = false) {
         guard !busy else { return }
         pause()
+        if !shareOnly && !skipTarget && model.host?[.target] == true && options.askForTarget == true &&
+            showTarget && target.isEmpty {
+            targetDraft = model.targetName
+            askingTarget = true
+            return
+        }
         sharing = shareOnly
         if shareOnly && !omitEnding && sharedVersion == edits, let shared,
            FileManager.default.fileExists(atPath: shared.path) {
@@ -638,7 +823,7 @@ struct Review: View {
                 } else {
                     let result = try await export.save(url)
                     file = result.file
-                    missingCopy = result.missingLandscapeCopy
+                    missingCopy = result.missingCleanCopy
                 }
                 if let shared { try? FileManager.default.removeItem(at: shared) }
                 shared = file
@@ -647,10 +832,10 @@ struct Review: View {
                     refresh()
                 }
                 sharedVersion = omitEnding ? edits : savedEdits
+                rememberLook()
                 if shareOnly {
                     showingShare = true
                 } else {
-                    baseline = sharedVersion
                     savedVersion = sharedVersion
                 }
             } catch Plan.SaveError.photosDenied {
@@ -675,5 +860,38 @@ private struct PlayerSurface: UIViewRepresentable {
         let layer = view.layer as? AVPlayerLayer
         layer?.videoGravity = .resizeAspect
         layer?.player = player
+    }
+}
+
+private struct LayoutPicture: View {
+    let choice: Layout
+    let wide, left: Bool
+
+    var body: some View {
+        let direction = wide ? AnyLayout(HStackLayout(spacing: 1)) : AnyLayout(VStackLayout(spacing: 1))
+        direction {
+            LinearGradient(colors: [.sky, .cream], startPoint: .top, endPoint: .bottom)
+                .overlay(alignment: .bottom) {
+                    Image(systemName: "mountain.2.fill").resizable().foregroundStyle(Color.navy)
+                        .frame(maxHeight: choice.split ? 10 : 20)
+                }
+            if choice.split {
+                Color.cream.overlay { Image(systemName: "person.fill").font(.system(size: 13)) }
+            }
+        }
+        .overlay(alignment: left ? .topLeading : .topTrailing) {
+            if choice == .bubble {
+                Image(systemName: "person.circle.fill").font(.system(size: 18))
+                    .background(.white, in: Circle()).padding(2)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if choice.usesStats {
+                Text("00:07").font(.system(size: 7, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white).padding(2).background(Color.navy)
+            }
+        }
+        .frame(height: 42).clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityHidden(true)
     }
 }

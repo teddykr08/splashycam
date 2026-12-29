@@ -6,11 +6,11 @@ import AVFoundation
 struct RecordingBudget {
     let seconds: Int
     let low: Bool
-    init(bytes: Int64, width: Int, dual: Bool, landscape: Bool, elapsed: Double) {
+    init(bytes: Int64, width: Int, dual: Bool, cleanCopy: Bool, elapsed: Double) {
         // Match Movie's 12 bits per pixel per second. Include overhead and two
         // polling intervals, and leave room for the rendered file and Photos.
         let capture = Double(width * (width * 16 / 9)) * (dual ? 3 : 1.5) * 1.1 + 32_000
-        let export = landscape ? 9_000_000.0 : 6_000_000.0
+        let export = cleanCopy ? 9_000_000.0 : 6_000_000.0
         let free = Double(bytes) - 180_000_000 - 4 * capture - max(0, elapsed) * export
         seconds = Int(max(0, free / (capture + export)))
         low = bytes < 1_000_000_000 || seconds < 90
@@ -148,7 +148,7 @@ final class CameraModel: ObservableObject {
         let running = state == .recording || state == .starting || state == .finishing
         let budget = RecordingBudget(bytes: bytes, width: camera?.width ?? 1080,
                                      dual: running ? info.dual : camera?.frontFeed != nil && !frontPaused,
-                                     landscape: turn != 0, elapsed: running ? Date().timeIntervalSince(startTime) : 0)
+                                     cleanCopy: preferences.saveCleanCopy, elapsed: running ? Date().timeIntervalSince(startTime) : 0)
         lowStorage = budget.low
         remainingSeconds = budget.low ? budget.seconds : nil
         if budget.seconds == 0 && state == .recording {
@@ -157,6 +157,9 @@ final class CameraModel: ObservableObject {
         return budget.seconds >= (state == .idle || state == .finishing ? 5 : 1)
     }
 
+    @Published var agreement = HostAgreement.load() {
+        didSet { HostAgreement.store(agreement) }
+    }
     @Published var targetName = RecentClips.shared.loadTarget()
     @Published var targetError = ""
 
@@ -196,6 +199,11 @@ final class CameraModel: ObservableObject {
         raiseEnabled = options.raise
     }
 
+    static func requestCaptureAccess() async -> Bool {
+        guard await AVCaptureDevice.requestAccess(for: .video) else { return false }
+        return await AVCaptureDevice.requestAccess(for: .audio)
+    }
+
     func open(_ options: Options, keepingPreview: Bool = false, magnification: CGFloat = 1) async {
         let face = options.captureFace
         let magnification = options.scope && face != .off ? 0.5 : magnification
@@ -220,8 +228,7 @@ final class CameraModel: ObservableObject {
         problem = "Use an iPhone for live video and motion capture."
         return
         #else
-        guard await AVCaptureDevice.requestAccess(for: .video),
-              await AVCaptureDevice.requestAccess(for: .audio) else {
+        guard await Self.requestCaptureAccess() else {
             state = .unavailable
             problem = "Allow Camera and Microphone access in Settings."
             return
@@ -396,7 +403,7 @@ final class CameraModel: ObservableObject {
     func stop(manual: Bool = false, notice: String? = nil) {
         guard let camera, state == .recording || state == .starting else { return }
         state = .finishing
-        let wantsEnding = manual && active && preferences.showMeAtEnd == true
+        let wantsEnding = manual && active && preferences.endOnMe
         endingSkipped = false
         endingPending = wantsEnding && checkStorage()
         // Also cover a normal stop immediately followed by locking the phone.

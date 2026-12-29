@@ -4,6 +4,81 @@ import CoreImage
 import UIKit
 
 enum Smoke {
+    static func checkHostRules() throws {
+        var codes = Set<String>()
+        for mask in 1...63 {
+            var draft = HostRules()
+            for rule in ClipRule.allCases { draft[rule] = mask & rule.bit != 0 }
+            let code = draft.code
+            guard codes.insert(code).inserted, HostRules(code.lowercased()) == draft,
+                  code.count == 4, !code.contains(where: { "O0I1L".contains($0) }) else {
+                throw Failure("Host code round trip")
+            }
+            for i in code.indices {
+                for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" where char != code[i] {
+                    var typo = code
+                    typo.replaceSubrange(i...i, with: [char])
+                    guard HostRules(typo) == nil else { throw Failure("Host code typo accepted") }
+                }
+            }
+            var player = Options()
+            player.look = .night
+            player.ink.style = .brackets
+            player.raise = true
+            player.zoom = false
+            player.decoration = false
+            player.showTimestamp = false
+            player.setAim(Sight(x: 0.03, y: 0.02), for: "main.0")
+            let before = player
+            let saved = HostAgreement(draft, before: player)
+            draft.apply(to: &player)
+            guard !draft.differs(from: player), player.endOnMe == draft[.ending],
+                  player.saveCleanCopy == draft[.clean], player.showTimestamp == draft[.date],
+                  player.decoration == draft[.crosshair], player.ruleEnabled(.both) == draft[.both],
+                  player.ruleEnabled(.target) == draft[.target], !player.clipAppearance.endOnMe,
+                  player.look == before.look, player.ink == before.ink, player.zoom == before.zoom,
+                  player.raise == before.raise, player.sights == before.sights else {
+                throw Failure("Host settings isolation")
+            }
+            let stored = try JSONDecoder().decode(HostAgreement.self, from: JSONEncoder().encode(saved))
+            for rule in draft.requested {
+                player.setRule(rule, false)
+                guard stored.original.differs(from: player) else { throw Failure("Host change detection") }
+                stored.original.apply(to: &player)
+                guard !stored.original.differs(from: player) else { throw Failure("Host reset") }
+            }
+            stored.remove(from: &player)
+            guard !player.endOnMe, !player.ruleEnabled(.both) else { throw Failure("Host removal") }
+        }
+        for scope in [true, false] {
+            for face in Face.allCases {
+                for film in [true, false] {
+                    var player = Options()
+                    player.sightEnabled = scope
+                    player.face = face
+                    player.filmMeToo = film
+                    var rules = HostRules()
+                    rules[.both] = true
+                    let agreement = HostAgreement(rules, before: player)
+                    rules.apply(to: &player)
+                    guard player.face == (face == .off ? .bubble : face),
+                          player.filmMeToo == true, !player.raise, !player.endOnMe else {
+                        throw Failure("Dual consent isolation")
+                    }
+                    player.sightEnabled = !scope
+                    if player.scope { player.filmMeToo = false } else { player.face = .off }
+                    agreement.remove(from: &player)
+                    guard player.face == (player.scope ? face : .off),
+                          (player.filmMeToo == true) == (player.scope ? false : film) else {
+                        throw Failure("Host removal across camera modes")
+                    }
+                }
+            }
+        }
+        guard let old = HostRules("SC1-011:Blue Team"), old[.target], old[.ending], !old[.date],
+              HostRules("SC1-012") == nil, HostRules("SC1-111:") == nil else { throw Failure("Legacy codes") }
+    }
+
     // Asymmetric portrait test buffers exercise the very same viewfinder
     // transform as the live feeds. The circle must stay circular in each pane.
     static func preview(front: Bool, turn: Int) -> PreviewFeed {
@@ -338,10 +413,10 @@ enum Smoke {
         let report = FileManager.default.temporaryDirectory.appendingPathComponent("check.txt")
         do {
             try "Running".write(to: report, atomically: true, encoding: .utf8)
-            let hd = RecordingBudget(bytes: 2_000_000_000, width: 1080, dual: false, landscape: false, elapsed: 0)
-            let pair = RecordingBudget(bytes: 2_000_000_000, width: 1080, dual: true, landscape: false, elapsed: 0)
-            let uhd = RecordingBudget(bytes: 2_000_000_000, width: 2160, dual: false, landscape: true, elapsed: 0)
-            let full = RecordingBudget(bytes: 300_000_000, width: 2160, dual: false, landscape: true, elapsed: 20)
+            let hd = RecordingBudget(bytes: 2_000_000_000, width: 1080, dual: false, cleanCopy: false, elapsed: 0)
+            let pair = RecordingBudget(bytes: 2_000_000_000, width: 1080, dual: true, cleanCopy: false, elapsed: 0)
+            let uhd = RecordingBudget(bytes: 2_000_000_000, width: 2160, dual: false, cleanCopy: true, elapsed: 0)
+            let full = RecordingBudget(bytes: 300_000_000, width: 2160, dual: false, cleanCopy: true, elapsed: 20)
             guard hd.seconds > pair.seconds, pair.seconds > uhd.seconds, uhd.low,
                   !hd.low, full.low, full.seconds == 0 else { throw Failure("Storage budget") }
             var profiles = Options()
@@ -382,7 +457,7 @@ enum Smoke {
             // A green patch right of center in each portrait buffer must move
             // above/below both pane centers for opposite landscape rotations.
             func marked(_ image: CIImage) -> CIImage {
-                guard !quick else { return image }
+                guard !quick || CommandLine.arguments.contains("-checkEnding") else { return image }
                 return CIImage(color: CIColor(red: 0, green: 1, blue: 0))
                     .cropped(to: CGRect(x: 476, y: 616, width: 48, height: 48))
                     .composited(over: image)
@@ -455,12 +530,13 @@ enum Smoke {
                 await encoder.export()
             }
             var options = Options()
-            guard options.showMeAtEnd != true, options.scope, !options.raise, options.clock, options.showTimestamp, options.face == .off, Face.allCases == [.off, .bubble, .split] else {
+            guard !options.endOnMe, !options.saveCleanCopy, options.scope, !options.raise, options.clock, options.showTimestamp, options.face == .off, Face.allCases == [.off, .bubble, .split] else {
                 throw Failure("Front camera defaults")
             }
+            try checkHostRules()
             var saved = Options()
             saved.sightEnabled = false
-            saved.showMeAtEnd = true
+            saved.endOnMe = true
             saved.raise = true
             saved.clock = true
             saved.ink.style = .brackets
@@ -528,14 +604,18 @@ enum Smoke {
             model.clip = source
             model.state = .edit
             if quick { try "PASS Recent clips".write(to: report, atomically: true, encoding: .utf8); return }
-            let trial = Plan(take: Take(dual: true, turn: 1), options: Options(), layout: .stats,
+            var trial = Plan(take: Take(dual: true, turn: 1), options: Options(), layout: .stats,
                              cut: Cut(start: 0, end: 0.5, from: 0.1, to: 0.2, speed: 0.25))
             var writes = [URL]()
+            let single = try await trial.saveCopies(soundClip) { writes.append($0) }
+            guard writes == [single.file], !single.missingCleanCopy else { throw Failure("Extra copy opt-out") }
+            writes.removeAll()
+            trial.options.saveCleanCopy = true
             let partial = try await trial.saveCopies(soundClip) { file in
                 writes.append(file)
                 if writes.count == 2 { throw Failure("Simulated secondary save failure") }
             }
-            guard writes.count == 2, partial.missingLandscapeCopy, partial.file == writes[0],
+            guard writes.count == 2, partial.missingCleanCopy, partial.file == writes[0],
                   FileManager.default.fileExists(atPath: partial.file.path),
                   !FileManager.default.fileExists(atPath: writes[1].path),
                   trial.cut.speed(at: trial.recordedSeconds(at: 0.05)) == 1,
@@ -543,7 +623,21 @@ enum Smoke {
                   trial.cut.speed(at: trial.recordedSeconds(at: 0.6)) == 1 else {
                 throw Failure("Secondary save isolation or speed range")
             }
-            var passed = [detail, "secondary failure, clip appearance, expiry protection, speed range"]
+            trial.take.turn = 0
+            writes.removeAll()
+            let portrait = try await trial.saveCopies(soundClip) { file in
+                writes.append(file)
+                if writes.count == 2 {
+                    let clean = AVURLAsset(url: file)
+                    let length = try await clean.load(.duration)
+                    let size = try await clean.loadTracks(withMediaType: .video).first?.load(.naturalSize)
+                    guard abs(length.seconds - 0.5) < 0.05, size == CGSize(width: 1080, height: 1920) else {
+                        throw Failure("Portrait clean copy duration or size")
+                    }
+                }
+            }
+            guard writes.count == 2, !portrait.missingCleanCopy else { throw Failure("Portrait clean copy") }
+            var passed = [detail, "host codes, clean copies, secondary failure, clip appearance, expiry protection, speed range"]
             let cases: [(Layout, Int)] = [(.stats, 0), (.stats, 1), (.stats, -1), (.clean, 0), (.clean, 1), (.clean, -1), (.bubble, 0), (.reaction, 0),
                 (.original, 1), (.original, -1), (.reaction, 1), (.reaction, -1), (.bubble, 1), (.bubble, -1)]
             for (index, entry) in (cases + [(.clean, 0), (.clean, 1), (.clean, -1)]).enumerated() {

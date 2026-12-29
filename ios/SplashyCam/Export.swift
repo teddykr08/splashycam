@@ -382,7 +382,7 @@ struct Plan {
 
     struct SavedClip {
         let file: URL
-        let missingLandscapeCopy: Bool
+        let missingCleanCopy: Bool
     }
 
     enum SaveError: Error { case photosDenied }
@@ -412,7 +412,7 @@ struct Plan {
             try? FileManager.default.removeItem(at: result)
             throw error
         }
-        if take.turn != 0 {
+        if options.saveCleanCopy {
             do {
                 var plain = self
                 plain.original = true
@@ -420,10 +420,10 @@ struct Plan {
                 defer { try? FileManager.default.removeItem(at: copy) }
                 try await add(copy)
             } catch {
-                return SavedClip(file: result, missingLandscapeCopy: true)
+                return SavedClip(file: result, missingCleanCopy: true)
             }
         }
-        return SavedClip(file: result, missingLandscapeCopy: false)
+        return SavedClip(file: result, missingCleanCopy: false)
     }
 }
 

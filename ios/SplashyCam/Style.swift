@@ -100,7 +100,20 @@ struct Options: Codable, Equatable {
     }
     // Absent in older settings, where all five items were visible.
     var hiddenHUD: Set<HUDItem>?
-    var showMeAtEnd: Bool?
+    // Optional storage keeps old recordings and saved settings decodable.
+    private var showMeAtEnd: Bool?
+    var endOnMe: Bool {
+        get { showMeAtEnd == true }
+        set { showMeAtEnd = newValue }
+    }
+    private var extraCopy: Bool?
+    var saveCleanCopy: Bool {
+        get { extraCopy == true }
+        set { extraCopy = newValue }
+    }
+    static let advancedKey = "advancedEditing"
+
+    var askForTarget: Bool?
     var filmMeToo: Bool?
     var captureFace: Face {
         scope ? (filmMeToo == true && Capture.supportsScopePair ? .bubble : .off) : face
@@ -132,6 +145,8 @@ struct Options: Codable, Equatable {
     // Only store rendering preferences with the movie. Calibration lives in ScopeRecording.
     var clipAppearance: Options {
         var result = Options()
+        result.askForTarget = askForTarget
+        result.extraCopy = extraCopy
         result.face = face
         result.look = look
         result.timer = timer
@@ -176,7 +191,7 @@ struct InkEditor: View {
     var landscape = false
     @ScaledMetric(relativeTo: .subheadline) private var sliderLabelWidth: CGFloat = 80
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: landscape ? 8 : 14) {
             HStack(spacing: 6) {
                 Button("reset") { ink = Ink() }
                     .buttonStyle(SplashButton(fill: .white, compact: true))
@@ -184,7 +199,7 @@ struct InkEditor: View {
                 BrandTitle(text: "crosshair", size: 30)
                 Spacer(minLength: 0)
                 Button("done") { dismiss() }.buttonStyle(SplashButton())
-            }.padding(.horizontal, 18)
+            }.dynamicTypeSize(...DynamicTypeSize.xLarge).padding(.horizontal, 18)
             if landscape {
                 HStack(spacing: 0) {
                     SampleScene(ink: ink).padding(.horizontal, 18)
@@ -196,18 +211,15 @@ struct InkEditor: View {
             }
         }
         .foregroundStyle(Color.navy)
-        .padding(.top, 20).background(SplashBackdrop()).tint(.navy).preferredColorScheme(.light)
+        .padding(.top, landscape ? 8 : 20).background(SplashBackdrop()).tint(.navy).preferredColorScheme(.light)
     }
 
     private var adjustments: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: landscape ? 10 : 16) {
                 Toggle("show in scope clips", isOn: $enabled).tint(.sky)
-                Picker("Crosshair style", selection: $ink.style) {
-                    ForEach(Mark.allCases, id: \.self) { style in
-                        Text(style.rawValue).tag(style)
-                    }
-                }.pickerStyle(.segmented)
+                SplashSegments("Crosshair style", selection: $ink.style,
+                               Mark.allCases.map { ($0, $0.rawValue) })
                 HStack(spacing: 0) {
                     ForEach([0xFFFFFF,0x31D69D,0xFF433D,0x4C9FFF,0xFFCC50,0xFC64B6],id: \.self) { hex in
                         var sample: Ink { var s = Ink(); s.rgb = hex; return s }

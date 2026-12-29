@@ -84,7 +84,9 @@ struct CameraChoice<Actions: View>: View {
 struct CameraScreen: View {
     @StateObject private var model = CameraModel()
     @State private var options = Options.load()
+    @AppStorage(Options.advancedKey) private var advanced = false
     @AppStorage("SplashyCam.setupComplete") private var setupComplete = false
+    @AppStorage("SplashyCam.hostWelcomeSeen") private var hostWelcomeSeen = false
     @State private var attaching = false
     @State private var fineTune = false
     private var needsSetup: Bool {
@@ -92,6 +94,18 @@ struct CameraScreen: View {
         if CommandLine.arguments.contains("-demo") || CommandLine.arguments.contains("-checkMovie") { return false }
         #endif
         return !setupComplete
+    }
+
+    private var reviewOptions: Options {
+        var appearance = model.info.appearance ?? options
+        // Reopened clips retain their capture look. Apply current choices
+        // only for host rules that can still change at export time.
+        if let host = model.host {
+            for rule in [ClipRule.date, .target, .clean, .crosshair] where host.sets(rule) {
+                appearance.setRule(rule, options.ruleEnabled(rule))
+            }
+        }
+        return appearance
     }
 
     private func startCamera(mounted: Bool? = nil) {
@@ -115,7 +129,11 @@ struct CameraScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if needsSetup {
+            if needsSetup && !hostWelcomeSeen {
+                HostRulesScreen(options: $options, model: model, firstLaunch: true) {
+                    hostWelcomeSeen = true
+                }
+            } else if needsSetup {
                 CameraChoice(title: attaching ? "Attach your phone" : "How are you filming?",
                              message: attaching ? "Keep the rear lenses clear and facing forward. Scope detects the position and remembers your aim for each lens." : "You can switch anytime in Mods → Camera.") {
                     if attaching {
@@ -135,11 +153,20 @@ struct CameraScreen: View {
                         startCamera()
                     }.font(.brandLabel).frame(minHeight: 44)
                 }
+                .task {
+                    #if !targetEnvironment(simulator)
+                    _ = await CameraModel.requestCaptureAccess()
+                    #endif
+                }
             } else if let url = model.clip, model.state == .review || model.state == .edit {
-                Review(action: model.action, url: url, take: model.info, options: model.info.appearance ?? options, endingMissing: model.endingMissing, done: {
+                Review(action: model.action, url: url, take: model.info, options: reviewOptions, model: model, endingMissing: model.endingMissing, done: {
                     model.clip = nil
                     model.refreshRecent()
                     Clips.clear()
+                    if model.action != nil {
+                        model.settings = true
+                        model.showingRecent = true
+                    }
                     restart()
                 })
             } else if model.endingPending {
@@ -209,6 +236,13 @@ struct CameraScreen: View {
             let args = CommandLine.arguments
             if args.contains("-demo") {
                 demo = true
+                options = Options()
+                if args.contains("-activeExtras") {
+                    options.look = .night
+                    options.filmMeToo = true
+                    options.raise = true
+                    options.endOnMe = true
+                }
                 if args.contains("-handheld") { options.sightEnabled = false }
                 demoRecording = args.contains("-recording")
                 model.settings = args.contains("-mods") || args.contains("-editor")
@@ -238,6 +272,8 @@ struct CameraScreen: View {
             }
         }
         .onChange(of: options) { previous, value in
+            guard !demo else { return }
+            Review.syncMods(from: previous, to: value)
             value.persist()
             if previous.sightEnabled != value.sightEnabled { model.refreshSight(value) }
             // Warm the selected preview while the drawer is still open.
@@ -360,6 +396,7 @@ struct CameraScreen: View {
     private var modsButton: some View {
         Button { model.settings = true } label: {
             Label("Mods", systemImage: "gearshape.fill").font(.headlineBrand(17))
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .foregroundStyle(Color.navy).padding(.horizontal, 14).frame(height: 48)
                 .sticker(Capsule(), fill: .cream)
         }.disabled(!canEdit).opacity(canEdit ? 1 : 0.6)
@@ -491,13 +528,60 @@ struct CameraScreen: View {
         .background(HardwareButtons(enabled: model.enabled && options.volume) { model.toggle() })
     }
 
+    private func basicCamera(_ safe: EdgeInsets) -> some View {
+        ZStack {
+            if let rear = model.camera?.rearFeed ?? model.transitionFeed ?? demoRear {
+                Viewfinder(feed: rear, turn: model.turn)
+            } else if demo {
+                DemoScene()
+            }
+            mark
+            if recording || front != nil || options.raise || options.endOnMe {
+                HStack(spacing: 6) {
+                    if recording {
+                        Circle().fill(Color.red).frame(width: 10, height: 10)
+                        Text("REC")
+                    } else if options.raise {
+                        Text("AUTO").accessibilityLabel("Raise to record enabled")
+                    }
+                    if front != nil { Image(systemName: "2.circle").accessibilityLabel("Both cameras") }
+                    if options.endOnMe { Text("+ SELFIE").accessibilityLabel("Selfie after manual stop") }
+                }
+                .font(.system(size: 18, weight: .bold, design: .monospaced))
+                .foregroundStyle(Color.cream).padding(10).background(Color.navy.opacity(0.85), in: Capsule())
+                .accessibilityElement(children: .combine)
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: sideways && options.leftHanded == true ? .topTrailing : .topLeading)
+                .padding(16).padding(safe).allowsHitTesting(false)
+            }
+            if model.state != .finishing {
+                VStack(spacing: 14) {
+                    zoomPill
+                    shutter
+                    if sideways { modsButton }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: sideways ? (options.leftHanded == true ? .leading : .trailing) : .bottom)
+                .padding(20).padding(safe)
+                if !sideways {
+                    modsButton.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(.trailing, 14).padding(.bottom, 39).padding(safe)
+                }
+            }
+        }
+        .allowsHitTesting(!startingCamera && model.state != .finishing)
+        .background(HardwareButtons(enabled: model.enabled && options.volume) { model.toggle() })
+    }
+
     var camera: some View {
         CameraCanvas(turn: model.turn) { safe in
             // Mirror the larger safe inset so rotating the phone never shifts the frame.
             let side = max(safe.leading, safe.trailing)
             let hudInsets = sideways ? EdgeInsets(top: 0, leading: side, bottom: 0, trailing: side) : safe
             ZStack {
-                if scoped {
+                if !advanced && !model.zeroing && model.state != .unavailable {
+                    basicCamera(safe)
+                } else if scoped {
                     scopeCanvas(safe)
                 } else {
                     if let rear = model.camera?.rearFeed ?? model.transitionFeed ?? demoRear {
@@ -527,6 +611,16 @@ struct CameraScreen: View {
                             .allowsHitTesting(!startingCamera)
                             .disabled(startingCamera)
                     }
+                }
+                if advanced && !model.zeroing && (recording || canEdit) && (options.endOnMe || (!recording && options.raise)) {
+                    HStack(spacing: 6) {
+                        if !recording && options.raise { Text("AUTO").accessibilityLabel("Raise to record enabled") }
+                        if options.endOnMe { Text("+ SELFIE").accessibilityLabel("Selfie after manual stop") }
+                    }
+                    .font(.system(size: 14, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Color.cream).padding(7).background(Color.navy.opacity(0.9), in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, sideways ? 8 : 64).padding(hudInsets).allowsHitTesting(false)
                 }
                 if model.frontPaused && !model.zeroing && (model.state == .idle || recording) {
                     Text("Front camera unavailable · Rear camera only")
@@ -714,7 +808,8 @@ struct CameraScreen: View {
                 let active = value == selected
                 Button { model.select(value, options: options) } label: {
                     Text(active ? String(format:"%.2g×", current) : String(format:"%g", value))
-                        .font(.headlineBrand(16)).minimumScaleFactor(0.65)
+                        .font(.headlineBrand(16)).lineLimit(1).minimumScaleFactor(0.65)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .foregroundStyle(Color.navy)
                         .frame(width: 40,height: 40)
                         .background(active ? Color.sky : .clear, in: Circle())

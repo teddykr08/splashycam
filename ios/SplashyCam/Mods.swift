@@ -32,6 +32,7 @@ struct ModsDrawer: View {
                     .padding(.trailing, safe.trailing)
                     .frame(width: width)
                     .background(Color.cream)
+                    .clipped()
                     .offset(x: offset)
                     .simultaneousGesture(swipe)
                     .transition(.move(edge: .trailing))
@@ -74,6 +75,7 @@ struct Mods: View {
     let done: () -> Void
     @ObservedObject var model: CameraModel
     @State private var editing = false
+    @AppStorage(Options.advancedKey) private var advanced = false
     @AppStorage("lastFrontLayout") private var lastLayout = Face.bubble
 
     private var frontEnabled: Binding<Bool> {
@@ -91,49 +93,76 @@ struct Mods: View {
         case camera = "Camera", aim = "Aim", display = "Display"
     }
     @State private var page = Page.camera
+    @State private var showingHostCode = false
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: turn == 0 ? 10 : 6) {
             HStack(spacing: 9) {
-                CameraMark(side: turn == 0 ? 44 : 34)
                 BrandTitle(text: "mods", size: turn == 0 ? 36 : 30)
-                Spacer()
-                Button("done", action: done).buttonStyle(SplashButton(compact: turn != 0))
-            }.padding(.horizontal, 18).padding(.top, turn == 0 ? 10 : 4)
-
-            HStack(spacing: 0) {
-                ForEach(Page.allCases.filter { options.scope || $0 != .aim }, id: \.self) { tab in
-                    Button { page = tab } label: {
-                        Text(tab.rawValue).font(.headlineBrand(17))
-                            .lineLimit(1).minimumScaleFactor(0.75)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background {
-                                if page == tab {
-                                    Capsule().fill(Color.sky)
-                                        .overlay(Capsule().strokeBorder(Color.navy, lineWidth: 2))
-                                        .padding(3)
-                                }
-                            }
-                            .contentShape(Rectangle())
+                Spacer(minLength: 0)
+                Menu {
+                    Picker("Controls", selection: $advanced) {
+                        Text("Basic").tag(false)
+                        Text("Advanced").tag(true)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(page == tab ? .isSelected : [])
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(advanced ? "Advanced" : "Basic").font(.headlineBrand(16)).lineLimit(1).minimumScaleFactor(0.85)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption.bold())
+                    }.frame(minHeight: 44)
+                }.accessibilityLabel("Control level").accessibilityValue(advanced ? "Advanced" : "Basic")
+                Spacer(minLength: 0)
+                Button("done", action: done).buttonStyle(SplashButton(compact: turn != 0))
+            }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .padding(.horizontal, 18).padding(.top, turn == 0 ? 10 : 8)
+
+            HStack(spacing: 10) {
+                ForEach([true, false], id: \.self) { scope in
+                    let selected = options.scope == scope
+                    Button {
+                        if !scope && page == .aim { page = .camera }
+                        options.sightEnabled = scope
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: scope ? "scope" : "iphone")
+                            Text(scope ? "Scope" : "Handheld").font(.headlineBrand(17))
+                            Spacer(minLength: 0)
+                            if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.sky) }
+                        }.padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: turn == 0 ? 56 : 44)
+                            .foregroundStyle(selected ? Color.white : Color.navy)
+                            .sticker(RoundedRectangle(cornerRadius: 14), fill: selected ? .navy : .white, depth: 2, line: 2)
+                    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
                 }
+            }.padding(.horizontal, 16)
+                .onChange(of: advanced) { _, _ in page = .camera }
+            if advanced {
+                HStack(spacing: 0) {
+                    ForEach(Page.allCases.filter { options.scope || $0 != .aim }, id: \.self) { item in
+                        Button { page = item } label: {
+                            Text(item.rawValue).font(.headlineBrand(18))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .overlay(alignment: .bottom) {
+                                    if page == item { Capsule().fill(Color.navy).frame(height: 4) }
+                                }.contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityAddTraits(page == item ? .isSelected : [])
+                    }
+                }.background(alignment: .bottom) { Color.navy.opacity(0.2).frame(height: 1) }
+                    .padding(.horizontal, 16)
             }
-            .sticker(Capsule(), depth: 2, line: 2)
-            .padding(.horizontal, 16)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: turn == 0 ? 18 : 14) {
-                    switch page {
-                    case .camera: cameraSettings
+                VStack(alignment: .leading, spacing: turn == 0 ? 18 : 10) {
+                    switch advanced ? page : .camera {
+                    case .camera:
+                        commonSettings
+
                     case .aim: aiming
                     case .display: displaySettings
                     }
                     HelpFooter().frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
-            }.scrollDismissesKeyboard(.interactively).id(page)
+            }.scrollDismissesKeyboard(.interactively).id(advanced ? page.rawValue : "Basic")
         }
         .font(.brandLabel).foregroundStyle(Color.navy)
         .background(SplashBackdrop())
@@ -149,28 +178,83 @@ struct Mods: View {
             if args.contains("-displayMods") { page = .display }
             #endif
         }
+        .sheet(isPresented: $showingHostCode) {
+            HostRulesScreen(options: $options, model: model) { showingHostCode = false }
+        }
         .tint(.navy).sheet(isPresented: $editing) {
             CameraEditor(ink: $options.ink, enabled: $options.decoration, turn: turn)
         }
     }
 
-    @ViewBuilder private var cameraSettings: some View {
-        group("Camera mode") {
-            Picker("Camera mode", selection: Binding(
-                get: { options.scope }, set: { options.sightEnabled = $0 }
-            )) {
-                Text("Scope").tag(true)
-                Text("Handheld").tag(false)
-            }.pickerStyle(.segmented).padding(.top, 12)
-            if options.scope {
-                note(turn == 0 ? "Side mount · Hold sideways for top." : "Top mount · Hold upright for side.")
-                    .padding(.vertical, 12)
-            } else {
-                note("Film full screen without a crosshair.").padding(.top, 10)
-                Link("Get the mount", destination: URL(string: "https://shop.splashycam.shop/products/splashy-cam")!)
-                    .font(.brandDetail).underline().frame(minHeight: 44)
+    @ViewBuilder private var commonSettings: some View {
+        if advanced {
+            note(options.scope
+                 ? (turn == 0 ? "Side mount · Hold sideways for top." : "Top mount · Hold upright for side.")
+                 : "Film full screen without a crosshair.")
+            cameraSettings
+        } else {
+            activeExtras
+        }
+        group("Clip options") {
+            setting("Date and time on clips", "calendar", $options.showTimestamp)
+            hostNote(.date)
+            rule
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    symbol("scope")
+                    Text("Target name")
+                }
+                if model.host?[.target] == true {
+                    Toggle("Ask when saving", isOn: Binding(get: { options.askForTarget == true },
+                                                           set: { options.askForTarget = $0 })).tint(.sky)
+                    hostNote(.target)
+                }
+                HStack {
+                    TextField("Optional", text: Binding(get: { model.targetName }, set: model.updateTarget))
+                        .accessibilityLabel("Target name")
+                        .textInputAutocapitalization(.words).autocorrectionDisabled()
+                        .submitLabel(.done)
+                    if !model.targetName.isEmpty {
+                        Button { model.updateTarget("") } label: {
+                            Image(systemName: "xmark.circle.fill").frame(width: 36, height: 40)
+                        }.accessibilityLabel("Clear target name")
+                    }
+                }.padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(Color.navy.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                if !model.targetError.isEmpty { note(model.targetError) }
+            }.padding(.vertical, 12)
+            rule
+            setting("End on me", "person.crop.circle", $options.endOnMe,
+                    "Record 3 seconds with the front camera and mic after you tap stop.")
+            hostNote(.ending)
+            rule
+            setting("Also save a clean copy", "doc.on.doc", $options.saveCleanCopy)
+            hostNote(.clean)
+            if model.host?[.crosshair] == true {
+                rule
+                setting("Crosshair on the clip", "plus.viewfinder", $options.decoration)
+                hostNote(.crosshair)
+            }
+            if model.host?[.both] == true {
+                rule
+                setting("Both cameras", "person.crop.circle.fill", Binding(
+                    get: { options.ruleEnabled(.both) }, set: { options.setRule(.both, $0) }))
+                hostNote(.both)
+                if options.scope && !Capture.supportsScopePair && options.ruleEnabled(.both) {
+                    note("Both cameras aren’t available in Scope on this phone. Try Handheld.").padding(.bottom, 10)
+                }
             }
         }
+        Button { showingHostCode = true } label: {
+            HStack {
+                Label("Host rules", systemImage: "number")
+                Spacer()
+                if model.host?.differs(from: options) == true {
+                    Text("changed").font(.brandDetail).foregroundStyle(Color.warning)
+                }
+                Image(systemName: "chevron.right")
+            }.padding(14).cardSurface()
+        }.buttonStyle(.plain)
         Button {
             model.refreshRecent()
             model.showingRecent = true
@@ -182,22 +266,66 @@ struct Mods: View {
                 Image(systemName: "chevron.right")
             }.padding(14).cardSurface()
         }.buttonStyle(.plain)
+        Link(destination: URL(string: "https://splashycam.shop/buy")!) {
+            HStack {
+                Label("Get the mount", systemImage: "cart")
+                Spacer()
+                Image(systemName: "arrow.up.right")
+            }.padding(14).cardSurface()
+        }
+    }
+
+    @ViewBuilder private func hostNote(_ rule: ClipRule) -> some View {
+        if model.host?.changed(rule, in: options) == true {
+            HostNote().padding(.bottom, 8)
+        }
+    }
+
+    @ViewBuilder private var activeExtras: some View {
+        if options.look != .none {
+            activeRow(options.look.rawValue + " filter") { options.look = .none }
+        }
+        if model.host?[.both] != true && options.scope && options.filmMeToo == true {
+            activeRow("Film me too") { options.filmMeToo = false }
+        }
+        if model.host?[.both] != true && !options.scope && options.face != .off {
+            activeRow("Front camera · " + options.face.rawValue) { frontEnabled.wrappedValue = false }
+        }
+        if options.raise {
+            activeRow("Raise to record") { options.raise = false }
+        }
+        if options.leftHanded == true && options.scope {
+            activeRow("Left-handed") { options.leftHanded = false }
+        }
+    }
+
+    private func activeRow(_ label: String, off: @escaping () -> Void) -> some View {
+        HStack {
+            Text(label + " is on").fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button("Turn off", action: off).buttonStyle(SplashButton(fill: .white, compact: true))
+                .fixedSize().dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .accessibilityLabel("Turn off " + label)
+        }.padding(.horizontal, 12).padding(.vertical, 4).cardSurface(.sky)
+    }
+
+    @ViewBuilder private var cameraSettings: some View {
         group("Camera setup") {
             if options.scope {
-                if Capture.supportsScopePair {
+                if Capture.supportsScopePair && model.host?[.both] != true {
                     setting("film me too", "person.crop.circle.fill", Binding(
                         get: { options.filmMeToo == true }, set: { options.filmMeToo = $0 }
                     ), "Record both the 0.5× view and your face in HD. Choose the layout when saving.")
                     rule
                 }
             } else {
-                setting("Front camera", "person.crop.circle.fill", frontEnabled,
-                        "Record both cameras together.")
+                if model.host?[.both] != true {
+                    setting("Front camera", "person.crop.circle.fill", frontEnabled,
+                            "Record both cameras together.")
+                }
                 if options.face != .off {
-                    Picker("Front camera layout", selection: $options.face) {
-                        Text("Bubble").tag(Face.bubble)
-                        Text("Split").tag(Face.split)
-                    }.pickerStyle(.segmented)
+                    SplashSegments("Front camera layout", selection: $options.face,
+                                   [(.bubble, "Bubble"), (.split, "Split")])
                     note(options.face == .bubble ? "Your face appears in a small circle." : "Each camera gets its own panel.")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 6).padding(.bottom, 12)
@@ -218,10 +346,6 @@ struct Mods: View {
         }
         .animation(.snappy(duration: 0.22), value: options.face != .off)
         group("Recording controls") {
-            setting("Show me at the end", "person.crop.circle", Binding(
-                get: { options.showMeAtEnd == true }, set: { options.showMeAtEnd = $0 }),
-                "After you tap stop, record 3 seconds with the front camera and mic. Tap stop again to finish early.")
-            rule
             setting("Raise to record", "iphone.gen3", $options.raise,
                     "Lift to start. Lower to stop.")
             if #available(iOS 17.2, *) {
@@ -230,7 +354,7 @@ struct Mods: View {
                         "Press to start or stop recording.")
             }
         }
-        note("Changes save automatically on this phone.")
+        note("Recording settings save automatically.")
             .frame(maxWidth: .infinity).multilineTextAlignment(.center)
     }
 
@@ -238,6 +362,7 @@ struct Mods: View {
         group("Crosshair") {
             setting("Crosshair in clips", "plus.viewfinder", $options.decoration,
                     "The live scope always shows the crosshair.")
+            hostNote(.crosshair)
             Button { editing = true } label: {
                 HStack(spacing: 12) {
                     Image(decorative: options.ink.artwork(), scale: 1)
@@ -292,30 +417,6 @@ struct Mods: View {
     }
 
     @ViewBuilder private var displaySettings: some View {
-        group("Edited videos") {
-            setting("Date and time", "calendar", $options.showTimestamp, "Show recording time, including on No stats, except the plain copy.")
-            rule
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    symbol("scope")
-                    Text("Target name")
-                }
-                HStack {
-                    TextField("Optional", text: Binding(get: { model.targetName }, set: model.updateTarget))
-                        .accessibilityLabel("Target name")
-                        .textInputAutocapitalization(.words).autocorrectionDisabled()
-                        .submitLabel(.done)
-                    if !model.targetName.isEmpty {
-                        Button { model.updateTarget("") } label: {
-                            Image(systemName: "xmark.circle.fill").frame(width: 36, height: 40)
-                        }.accessibilityLabel("Clear target name")
-                    }
-                }.padding(.horizontal, 12).frame(minHeight: 44)
-                    .background(Color.navy.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-                note("Saved on this phone. Appears on new clips until you clear it.")
-                if !model.targetError.isEmpty { note(model.targetError) }
-            }.padding(.vertical, 12)
-        }
         note("Choose what appears while recording and in Stats, Reaction and Bubble clips.")
             .padding(.horizontal, 4)
         group("Recording overlays") {
@@ -406,11 +507,17 @@ struct RecentList: View {
                     ForEach(model.recent) { item in
                         VStack(alignment: .leading, spacing: 10) {
                             RecentSummary(item: item)
-                            let actions = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+                            let actions = typeSize >= .xxLarge ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
                             actions {
-                                Button("Play") { model.reopen(item, action: .play) }
-                                Button("Re-edit") { model.reopen(item, action: .edit) }
-                                Button("Save") { model.reopen(item, action: .save) }
+                                Button { model.reopen(item, action: .play) } label: {
+                                    Text("Play").frame(maxWidth: .infinity)
+                                }
+                                Button { model.reopen(item, action: .edit) } label: {
+                                    Text("Re-edit").frame(maxWidth: .infinity)
+                                }
+                                Button { model.reopen(item, action: .save) } label: {
+                                    Text("Save").frame(maxWidth: .infinity)
+                                }
                             }.buttonStyle(SplashButton(fill: .sky, compact: true))
                             Button("Delete now", role: .destructive) { deleting = item }
                                 .foregroundStyle(Color.warning).frame(minHeight: 44)
