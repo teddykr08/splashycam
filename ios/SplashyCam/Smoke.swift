@@ -4,7 +4,54 @@ import CoreImage
 import UIKit
 
 enum Smoke {
+    @MainActor private static func checkCameraTransitions() throws {
+        let camera = CameraModel()
+        camera.state = .idle
+        camera.setSceneReady(true)
+        guard camera.enabled else { throw Failure("Shutter disabled while ready") }
+        camera.setSceneReady(false)
+        guard !camera.enabled else { throw Failure("Inactive scene armed") }
+        camera.setSceneReady(true)
+        camera.remainingSeconds = 3
+        guard camera.storageBlocked, !camera.enabled else { throw Failure("Storage gate") }
+        camera.remainingSeconds = 5
+        guard !camera.storageBlocked, camera.enabled else { throw Failure("Storage recovery") }
+        camera.state = .starting
+        guard camera.enabled else { throw Failure("Stop unavailable during startup") }
+        camera.state = .finishing
+        guard !camera.enabled else { throw Failure("Shutter active during finish") }
+
+        for withFrame in [false, true] {
+            try checkEarlyStop(withFrame: withFrame)
+        }
+    }
+
+    private static func checkEarlyStop(withFrame: Bool) throws {
+        let empty = try Movie(width: 720, take: Take())
+        if withFrame {
+            let frame = CIImage(color: .black).cropped(to: empty.bounds)
+            guard empty.append(frame, face: nil, time: .zero, context: CIContext()) != nil
+            else { throw Failure("First frame fixture") }
+        }
+        var cancelled = false
+        empty.finish { result in
+            if case .failure(is Movie.EmptyTake) = result { cancelled = true }
+        }
+        guard cancelled, !FileManager.default.fileExists(atPath: empty.url.deletingLastPathComponent().path)
+        else { throw Failure("Empty take cleanup") }
+    }
+
     static func checkHostRules() throws {
+        var restored = Options()
+        restored.saveCleanCopy = true
+        restored.endOnMe = true
+        guard let oldOff = HostRules("SC1-000") else { throw Failure("Legacy flags") }
+        let previous = HostAgreement(oldOff, before: restored)
+        oldOff.apply(to: &restored)
+        previous.remove(from: &restored)
+        guard restored.showTimestamp, restored.saveCleanCopy, !restored.endOnMe else {
+            throw Failure("Legacy removal")
+        }
         var codes = Set<String>()
         for mask in 1...63 {
             var draft = HostRules()
@@ -65,6 +112,16 @@ enum Smoke {
                           player.filmMeToo == true, !player.raise, !player.endOnMe else {
                         throw Failure("Dual consent isolation")
                     }
+                    var split = player
+                    split.sightEnabled = false
+                    split.face = .split
+                    split.sightEnabled = !scope
+                    let restored = try JSONDecoder().decode(HostAgreement.self, from: JSONEncoder().encode(agreement))
+                    restored.remove(from: &split)
+                    guard split.face == (face == .off ? .off : .split),
+                          (split.filmMeToo == true) == film else {
+                        throw Failure("Host removal after changing Handheld layout")
+                    }
                     player.sightEnabled = !scope
                     if player.scope { player.filmMeToo = false } else { player.face = .off }
                     agreement.remove(from: &player)
@@ -77,6 +134,53 @@ enum Smoke {
         }
         guard let old = HostRules("SC1-011:Blue Team"), old[.target], old[.ending], !old[.date],
               HostRules("SC1-012") == nil, HostRules("SC1-111:") == nil else { throw Failure("Legacy codes") }
+    }
+
+    @MainActor private static func checkHostReplacement() throws {
+        let defaults = UserDefaults.standard
+        let savedOptions = defaults.data(forKey: Options.key)
+        let savedAgreement = HostAgreement.load()
+        defer {
+            defaults.set(savedOptions, forKey: Options.key)
+            HostAgreement.store(savedAgreement)
+        }
+        var both = HostRules()
+        both[.both] = true
+        both[.ending] = true
+        var dateOnly = HostRules()
+        dateOnly[.date] = true
+        for optOut in [true, false] {
+            HostAgreement.store(nil)
+            var player = Options()
+            let first = CameraModel()
+            first.accept(both, options: &player)
+            player = Options.load()
+            guard player.filmMeToo == true, player.face == .bubble, player.endOnMe,
+                  !player.raise else { throw Failure("Host camera acceptance") }
+            player.sightEnabled = false
+            player.face = .split
+            if optOut {
+                player.setRule(.both, false)
+                player.endOnMe = false
+            }
+            player.sightEnabled = true
+            player.persist()
+            let relaunched = CameraModel()
+            player = Options.load()
+            guard relaunched.host == both, player.ruleEnabled(.both) == !optOut,
+                  player.endOnMe == !optOut, (player.face != .off) == !optOut else {
+                throw Failure("Host camera preferences after reload")
+            }
+            relaunched.accept(dateOnly, options: &player)
+            let replacement = CameraModel()
+            player = Options.load()
+            guard replacement.host == dateOnly, player.face == .off,
+                  player.filmMeToo != true, !player.endOnMe else { throw Failure("Host replacement") }
+            replacement.removeHost(options: &player)
+            player = Options.load()
+            guard HostAgreement.load() == nil, player.face == .off,
+                  player.filmMeToo != true, !player.endOnMe else { throw Failure("Host removal after replacement") }
+        }
     }
 
     // Asymmetric portrait test buffers exercise the very same viewfinder
@@ -248,7 +352,7 @@ enum Smoke {
             if dual {
                 for layout in [Layout.bubble, .reaction, .stats] {
                     let plan = Plan(take: take, options: options, layout: layout, cut: Cut(end: 0.5),
-                                    wideOverride: turn == -1, bubbleLeft: turn == 1)
+                                    wideOverride: turn == -1)
                     let output = try await plan.export(url)
                     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: output))
                     generator.requestedTimeToleranceBefore = .zero
@@ -533,7 +637,9 @@ enum Smoke {
             guard !options.endOnMe, !options.saveCleanCopy, options.scope, !options.raise, options.clock, options.showTimestamp, options.face == .off, Face.allCases == [.off, .bubble, .split] else {
                 throw Failure("Front camera defaults")
             }
+            try checkCameraTransitions()
             try checkHostRules()
+            try checkHostReplacement()
             var saved = Options()
             saved.sightEnabled = false
             saved.endOnMe = true
@@ -599,6 +705,9 @@ enum Smoke {
             }
             if args.contains("-recentSave") { model.action = .save }
             model.info = Take(dual:true, turn: args.contains("-sideways") ? 1 : args.contains("-reverse") ? -1 : 0)
+            if args.contains("-scopeReview") {
+                model.info.scope = ScopeRecording(sight: Sight(x: 0, y: 0), field: 90, zoom: 1)
+            }
             if args.contains("-target") { model.info.targetName = "Blue Team" }
             await model.preparePlaybackAudio()
             model.clip = source
@@ -622,6 +731,13 @@ enum Smoke {
                   trial.cut.speed(at: trial.recordedSeconds(at: 0.3)) == 0.25,
                   trial.cut.speed(at: trial.recordedSeconds(at: 0.6)) == 1 else {
                 throw Failure("Secondary save isolation or speed range")
+            }
+            try await trial.saveCleanCopy(soundClip) { writes.append($0) }
+            guard writes.count == 3, writes[2] != partial.file,
+                  writes[2].lastPathComponent.contains("Landscape"),
+                  !FileManager.default.fileExists(atPath: writes[2].path),
+                  FileManager.default.fileExists(atPath: partial.file.path) else {
+                throw Failure("Clean-only retry")
             }
             trial.take.turn = 0
             writes.removeAll()

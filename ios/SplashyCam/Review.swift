@@ -29,9 +29,20 @@ struct Review: View {
     @State private var showTarget = true
     let done: () -> Void
     @State private var player = AVPlayer()
+    @State private var displayedSurface: UUID?
+    @State private var surfaceID = UUID()
+    private var waitingForFrame: Bool { loading || displayedSurface == nil }
+
+    private var videoSurface: some View {
+        let current = surfaceID
+        return PlayerSurface(player: player) { id, ready in
+            guard surfaceID == current else { return }
+            if ready { displayedSurface = id }
+            else if displayedSurface == id { displayedSurface = nil }
+        }.id(current)
+    }
     @State private var duration = 0.0
     @State private var cut = Cut()
-    @State private var bubbleLeft = false
     @State private var layout = Layout.stats
     @State private var busy = false
     @State private var playing = false
@@ -44,6 +55,8 @@ struct Review: View {
     @State private var sharedVersion: Edits?
     @State private var sharing = false
     private var saved: Bool { edits == savedVersion }
+    @State private var retryingCopy = false
+    @State private var copyFailed = false
     @State private var missingCopy = false
     @State private var photosDenied = false
 
@@ -53,11 +66,11 @@ struct Review: View {
         let layout: Layout
         let options: Options
         let wide, fill: Bool?
-        let full, left, ending, showTarget: Bool
+        let full, ending, showTarget: Bool
     }
     private var edits: Edits {
         Edits(target: target, cut: cut, layout: layout, options: options, wide: wideOverride,
-              fill: fillOverride, full: full, left: bubbleLeft, ending: includeEnding, showTarget: showTarget)
+              fill: fillOverride, full: full, ending: includeEnding, showTarget: showTarget)
     }
     @State private var baseline: Edits?
     @AppStorage(Options.advancedKey) private var advanced = false
@@ -66,7 +79,7 @@ struct Review: View {
     // Keep capture settings and clip-specific timing out of the reusable look.
     private struct SavedLook: Codable {
         var layout: String?
-        var wide, fill, full, left: Bool?
+        var wide, fill, full: Bool?
         var scopeCrosshair, handheldCrosshair: Bool?
         var ink: Ink?
     }
@@ -82,6 +95,13 @@ struct Review: View {
         if let updated = try? JSONEncoder().encode(look) { defaults.set(updated, forKey: "reviewLook") }
     }
 
+    // Scope defaults to vertical. Mirror the same remembered crop the
+    // editor will use when choosing which part of the preview to shade.
+    static func scopeFraming(data: Data, advanced: Bool, dual: Bool) -> (wide: Bool, full: Bool, split: Bool) {
+        let look = advanced ? try? JSONDecoder().decode(SavedLook.self, from: data) : nil
+        return (look?.wide == true, look?.full == true, dual && look?.layout == Layout.reaction.rawValue)
+    }
+
     private var lastLook: SavedLook {
         (try? JSONDecoder().decode(SavedLook.self, from: storedLook)) ?? SavedLook()
     }
@@ -89,13 +109,18 @@ struct Review: View {
     private func restoreLook() {
         let look = lastLook
         layout = take.initialLayout
+        // Basic has no layout or framing editor. Keep Advanced overrides
+        // separate, and respect the format selected for this individual take.
+        guard advanced else {
+            if take.scope == nil && model.host?[.crosshair] != true { options.decoration = false }
+            return
+        }
         if let name = look.layout, let choice = Layout(rawValue: name), choice != .original {
             layout = !plan.hasFace && (choice == .bubble || choice.split) ? .stats : choice
         }
         wideOverride = look.wide
         fillOverride = look.fill
         full = take.scope != nil && look.full == true
-        bubbleLeft = look.left == true
         // Clip options come from the recording. A per-clip edit must never
         // override the player's next choice in Mods or an accepted host code.
         if model.host?[.both] == true && plan.hasFace && layout.fullFramePreview {
@@ -108,13 +133,12 @@ struct Review: View {
     }
 
     private func rememberLook() {
-        guard let baseline else { return }
+        guard advanced, let baseline else { return }
         var look = lastLook
         if layout != baseline.layout && (plan.hasFace || !take.dual) { look.layout = layout.rawValue }
         if wideOverride != baseline.wide { look.wide = wideOverride }
         if fillOverride != baseline.fill { look.fill = fillOverride }
         if full != baseline.full { look.full = full }
-        if bubbleLeft != baseline.left { look.left = bubbleLeft }
         if options.decoration != baseline.options.decoration {
             if take.scope == nil { look.handheldCrosshair = options.decoration }
             else { look.scopeCrosshair = options.decoration }
@@ -146,8 +170,12 @@ struct Review: View {
         var editedTake = take
         editedTake.targetName = showTarget && !target.isEmpty ? target : nil
         return Plan(take: editedTake, options: options, layout: layout, cut: cut, wideOverride: wideOverride,
-             full: full, ending: includeEnding ? ending : nil, bubbleLeft: bubbleLeft, fillOverride: fillOverride,
+             full: full, ending: includeEnding ? ending : nil, fillOverride: fillOverride,
              handheldCrosshair: take.scope == nil && options.decoration)
+    }
+
+    private var orientationBlocked: Bool {
+        phase != .active || busy || editInk || showingShare
     }
 
     private func followPhone() {
@@ -189,14 +217,13 @@ struct Review: View {
                 let name = targetDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !name.isEmpty else { return }
                 enteredTarget = name
-                model.updateTarget(name)
                 showTarget = true
                 refresh()
                 save()
             }.disabled(targetDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Save without a name") { save(skipTarget: true) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("your host asked for this.") }
+        } message: { Text("Your host requested a name. It will appear only on this export. Set a default in Mods for future clips.") }
         .alert(sharing ? "Couldn’t share the clip" : "Couldn’t save the clip", isPresented: $saveFailed) {
             if photosDenied {
                 Button("Open Settings") {
@@ -211,19 +238,36 @@ struct Review: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { Text(problem) }
+        .alert("Clean copy not saved", isPresented: $copyFailed) {
+            Button("Retry clean copy", action: retryCleanCopy)
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(problem) }
         .disabled(busy)
         .overlay {
             if busy {
-                ProgressView(sharing ? "Preparing to share…" : "Saving to Photos…")
+                ProgressView(retryingCopy ? "Saving clean copy…" : sharing ? "Preparing to share…" : "Saving to Photos…")
                     .tint(.navy).foregroundStyle(Color.navy).padding(24).cardSurface()
             }
         }
         .sheet(isPresented:$showingShare) { if let shared { Share(url:shared) } }
         .sheet(isPresented:$editInk,onDismiss:{ refresh() }) { CameraEditor(ink: $options.ink, enabled: $options.decoration, turn: viewingTurn) }
+        .onChange(of: orientationBlocked) { _, blocked in
+            if !blocked { followPhone() }
+        }
         .onChange(of: busy && phase == .active) { _, awake in
             UIApplication.shared.isIdleTimerDisabled = awake
         }
         .task(id: generation) { await loadPreview() }
+        .task(id: waitingForFrame) {
+            guard waitingForFrame else { return }
+            // A ready player item can still fail to deliver a displayable frame.
+            while loading && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled && waitingForFrame && !failed && !loading && phase == .active {
+                pause()
+                failed = true
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for:.AVPlayerItemDidPlayToEndTime)) { event in
             if let item = event.object as? AVPlayerItem, item === player.currentItem {
                 pause(); player.seek(to:.zero)
@@ -238,7 +282,7 @@ struct Review: View {
             #endif
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            if !busy && !editInk && !showingShare { followPhone() }
+            if !orientationBlocked { followPhone() }
         }
         .onDisappear {
             if busy { UIApplication.shared.isIdleTimerDisabled = false }
@@ -251,16 +295,17 @@ struct Review: View {
         CameraCanvas(turn: viewingTurn) { safe in
             ZStack {
                 SplashBackdrop()
-                PlayerSurface(player: player).aspectRatio(plan.size, contentMode: .fit)
-                if loading { ProgressView().tint(.navy).toolBubble() }
+                videoSurface.aspectRatio(plan.size, contentMode: .fit)
+                if waitingForFrame { ProgressView().tint(.navy).toolBubble() }
                 else if !playing {
                     Image(systemName: "play.fill").toolBubble(.tangerine)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(safe).padding(14)
                 }
             }
-            .contentShape(Rectangle()).onTapGesture { playback() }
-            .accessibilityLabel(playing ? "Pause" : "Play selection")
-            .accessibilityAction { playback() }
+            .contentShape(Rectangle()).onTapGesture { if !waitingForFrame { playback() } }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(waitingForFrame ? "Loading preview" : playing ? "Pause" : "Play selection")
+            .accessibilityAddTraits(.isButton).accessibilityAction { if !waitingForFrame { playback() } }
             .overlay(alignment: .top) {
                 if !playing && viewingTurn != 0 && editing && advanced && showingLayout {
                     formatPicker.frame(width: 260).padding(safe).padding(14)
@@ -291,13 +336,17 @@ struct Review: View {
                     if editing {
                         editorPanel
                     } else {
-                        ScrollView {
-                            VStack(spacing: 12) {
-                                header
-                                notices.padding(.horizontal, 14)
-                                footer
-                            }.padding(.vertical, 6)
-                        }.scrollBounceBehavior(.basedOnSize)
+                        GeometryReader { bounds in
+                            ScrollView {
+                                VStack(spacing: 12) {
+                                    header
+                                    notices.padding(.horizontal, 14)
+                                    footer
+                                }
+                                .padding(.vertical, 6)
+                                .frame(minHeight: bounds.size.height, alignment: .center)
+                            }.scrollBounceBehavior(.basedOnSize)
+                        }
                     }
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -326,7 +375,7 @@ struct Review: View {
                         preview
                         // Keep the tabs and preview still when optional tools appear.
                         editorPanel
-                            .frame(height: advanced ? min(386, geo.size.height * 0.59) : nil)
+                            .frame(height: advanced ? min(432, geo.size.height * 0.59) : nil)
                             .layoutPriority(1)
                     }
                 }.padding(.horizontal, 16)
@@ -350,7 +399,7 @@ struct Review: View {
     }
 
     private var editorPanel: some View {
-        VStack(spacing: viewingTurn == 0 ? 10 : 7) {
+        VStack(spacing: 7) {
             header
             if advanced {
                 ScrollView {
@@ -367,14 +416,17 @@ struct Review: View {
             Divider()
             footer
         }
-        .padding(.horizontal, 14).padding(.vertical, viewingTurn == 0 ? 12 : 9)
+        .padding(.horizontal, 14).padding(.vertical, 9)
         .cardSurface()
     }
 
     private var editorContents: some View {
         VStack(spacing: 10) {
             notices
-            if advanced && showingLayout { layouts } else { trim }
+            if advanced && showingLayout { layouts } else {
+                if !advanced { formatPicker }
+                trim
+            }
         }
         .padding(.trailing, 3).padding(.vertical, 4)
     }
@@ -406,18 +458,19 @@ struct Review: View {
     }
 
     private var preview: some View {
-        PlayerSurface(player: player)
+        videoSurface
             .aspectRatio(plan.size, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .sticker(RoundedRectangle(cornerRadius: 14), fill: .cream, depth: 2, line: 2)
             .overlay {
-                if loading { ProgressView().tint(.navy).toolBubble() }
+                if waitingForFrame { ProgressView().tint(.navy).toolBubble() }
                 else if !playing { Image(systemName: "play.fill").toolBubble(.tangerine) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle()).onTapGesture { playback() }
-            .accessibilityLabel(playing ? "Pause" : "Play selection")
-            .accessibilityAddTraits(.isButton).accessibilityAction { playback() }
+            .contentShape(Rectangle()).onTapGesture { if !waitingForFrame { playback() } }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(waitingForFrame ? "Loading preview" : playing ? "Pause" : "Play selection")
+            .accessibilityAddTraits(.isButton).accessibilityAction { if !waitingForFrame { playback() } }
     }
 
     @ViewBuilder private var notices: some View {
@@ -425,13 +478,17 @@ struct Review: View {
             if endingMissing { Text("Selfie ending unavailable. Your main clip is safe.") }
             if let notice = take.stopNotice { Text(notice) }
             if silent { Text("This clip has no audio.") }
-            if saved && missingCopy { Text("The clean copy couldn’t be saved.") }
         }.font(.brandDetail).foregroundStyle(Color.warning)
         if !saved && options.saveCleanCopy { Text("Also saves a clean rear-camera copy.").font(.brandDetail) }
     }
 
     private var footer: some View {
         VStack(spacing: 10) {
+            if saved && missingCopy {
+                Text("Main video saved. Clean copy failed.")
+                    .font(.brandDetail).foregroundStyle(Color.warning).multilineTextAlignment(.center)
+            }
+            if !advanced && !editing { formatPicker }
             if editing {
                 HStack(spacing: 12) {
                     Button { pause(); rememberLook(); editing = false } label: {
@@ -472,7 +529,17 @@ struct Review: View {
         }.disabled(loading || duration == 0)
     }
 
-    private var saveButton: some View {
+    @ViewBuilder private var saveButton: some View {
+        if saved && missingCopy {
+            Button(action: retryCleanCopy) {
+                Text("Retry clean copy").frame(maxWidth: .infinity, minHeight: 50)
+            }.buttonStyle(SplashButton())
+        } else {
+            primarySaveButton
+        }
+    }
+
+    private var primarySaveButton: some View {
         Button { save() } label: {
             Label(saved ? "saved" : "save", systemImage: saved ? "checkmark.circle.fill" : "square.and.arrow.down")
                 .font(.headlineBrand(editing ? 20 : 22)).frame(maxWidth: .infinity, minHeight: editing ? 50 : 54)
@@ -490,7 +557,8 @@ struct Review: View {
     }
 
     private var layouts: some View {
-        VStack(spacing: 12) {
+        let compact = viewingTurn != 0
+        return VStack(spacing: compact ? 6 : 8) {
             let choices: [Layout] = plan.hasFace ? [.clean, .stats, .bubble, .reaction] : [.clean, .stats]
             let columns = typeSize >= .xxLarge ? 2 : choices.count
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns), spacing: 10) {
@@ -501,10 +569,10 @@ struct Review: View {
                         refresh()
                     } label: {
                         VStack(spacing: 4) {
-                            LayoutPicture(choice: choice, wide: plan.wide, left: bubbleLeft && take.scope != nil)
+                            LayoutPicture(choice: choice, wide: plan.wide, compact: compact)
                             Text(choice.split ? "split" : choice.rawValue)
                                 .font(.headlineBrand(16)).lineLimit(1).minimumScaleFactor(0.7)
-                        }.padding(6).frame(maxWidth: .infinity)
+                        }.padding(compact ? 4 : 6).frame(maxWidth: .infinity)
                             .sticker(RoundedRectangle(cornerRadius: 14),
                                      fill: layout == choice ? .sky : .white, depth: 2, line: 2)
                     }.accessibilityAddTraits(layout == choice ? .isSelected : [])
@@ -514,10 +582,6 @@ struct Review: View {
             if take.scope != nil {
                 SplashSegments("Framing", selection: $full, [(false, "scope"), (true, "full")])
                     .onChange(of: full) { _, _ in refresh() }
-            }
-            if layout == .bubble && take.scope != nil {
-                SplashSegments("Bubble corner", selection: $bubbleLeft, [(true, "upper left"), (false, "upper right")])
-                    .onChange(of: bubbleLeft) { _, _ in refresh() }
             }
             if !plan.scoped && (layout.split || plan.wide != (take.turn != 0)) {
                 SplashSegments("Picture size", selection: Binding(get: { plan.fillsRear }, set: {
@@ -554,7 +618,8 @@ struct Review: View {
                    (host[.both] && plan.hasFace && layout.fullFramePreview) {
                     HostNote()
                 }
-            }.tint(.sky).padding(10).background(Color.cream, in: RoundedRectangle(cornerRadius: 14))
+            }.tint(.sky).padding(.horizontal, 10).padding(.vertical, compact ? 5 : 10)
+                .background(Color.cream, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
@@ -573,7 +638,7 @@ struct Review: View {
             }
             times(cut.start, cut.end)
             GeometryReader { geo in
-                let width = max(1, geo.size.width - 52)
+                let width = max(1, geo.size.width - 88)
                 let scale = width / max(duration, 0.001)
                 let lo = cut.start * scale
                 let hi = cut.end * scale
@@ -584,11 +649,11 @@ struct Review: View {
                             Rectangle().fill(Color.navy.opacity(0.55))
                                 .frame(width: 1, height: i % 5 == 0 ? 22 : 10).frame(maxWidth: .infinity)
                         }
-                    }.padding(.horizontal, 26).frame(height: 46)
+                    }.padding(.horizontal, 44).frame(height: 46)
                     Rectangle().fill(Color.tangerine.opacity(0.25))
-                        .frame(width: max(0, hi-lo), height: 46).offset(x: lo+26)
+                        .frame(width: max(0, hi-lo), height: 46).offset(x: lo+44)
                     grip(.start, scale).offset(x: lo)
-                    grip(.end, scale).offset(x: hi+26)
+                    grip(.end, scale).offset(x: hi+44)
                     if cut.speed != 1 {
                         let span = max(0, (cut.to-cut.from)*scale)
                         HStack(spacing: 0) {
@@ -601,21 +666,29 @@ struct Review: View {
                         }
                         .background(Color.sky, in: RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.navy, lineWidth: 2).allowsHitTesting(false))
-                        .overlay {
-                            if span < 24 {
-                                Image(systemName: "arrow.left.and.right").font(.system(size: 12, weight: .bold))
-                                    .frame(width: 24, height: 40)
-                                    .background(Color.sky).contentShape(Rectangle())
-                                    .gesture(drag(.move, scale))
-                            }
-                        }
                         .offset(x: cut.from*scale, y: 46)
                     }
                 }
             }.coordinateSpace(name: "timeline").frame(height: cut.speed == 1 ? 46 : 92)
             if advanced {
                 if cut.speed != 1 {
-                    times(cut.from, cut.to).foregroundStyle(Color.blue)
+                    GeometryReader { geo in
+                        let scale = max(1, geo.size.width - 88) / max(duration, 0.001)
+                        times(cut.from, cut.to).foregroundStyle(Color.blue)
+                            .frame(maxHeight: .infinity)
+                            .overlay {
+                                if (cut.to - cut.from) * scale < 44 {
+                                    Image(systemName: "arrow.left.and.right")
+                                        .frame(width: 52, height: 44).background(Color.sky, in: Capsule())
+                                        .contentShape(Rectangle()).gesture(drag(.move, scale))
+                                        .accessibilityLabel("Move slow motion")
+                                        .accessibilityAdjustableAction { direction in
+                                            adjust(.move, cut, direction == .increment ? 0.1 : -0.1)
+                                            refreshTimeline()
+                                        }
+                                }
+                            }
+                    }.coordinateSpace(name: "timeline").frame(height: 44)
                 } else {
                     HStack {
                         Text(typeSize >= .xxLarge ? "Drag to trim" : "Drag the orange handles to trim.").font(.brandDetail)
@@ -654,14 +727,26 @@ struct Review: View {
     private enum RangePart: String { case start, end, from = "slow-mo start", to = "slow-mo end", move }
     @State private var dragOrigin: Cut?
 
+    private func timeForGrip(_ part: RangePart) -> Double {
+        switch part {
+        case .start: cut.start
+        case .end: cut.end
+        case .from, .move: cut.from
+        case .to: cut.to
+        }
+    }
+
     private func grip(_ part: RangePart, _ scale: CGFloat) -> some View {
         let trim = part == .start || part == .end
         return RoundedRectangle(cornerRadius: 10).fill(trim ? Color.tangerine : Color.sky)
             .frame(width: 26, height: 46)
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(trim ? Color.navy : .clear, lineWidth: 2))
             .overlay(Capsule().fill(Color.navy).frame(width: 3, height: 20))
+            .frame(width: 44, height: 46)
+            .contentShape(Rectangle())
             .gesture(drag(part, scale))
             .accessibilityLabel(part.rawValue)
+            .accessibilityValue(String(format: "%.2f seconds", timeForGrip(part)))
             .accessibilityAdjustableAction { direction in
                 adjust(part, cut, direction == .increment ? 0.1 : -0.1)
                 refreshTimeline()
@@ -759,7 +844,9 @@ struct Review: View {
                 let item = AVPlayerItem(asset: source)
                 item.videoComposition = composition
                 item.audioTimePitchAlgorithm = .timeDomain
+                displayedSurface = nil
                 player.replaceCurrentItem(with: item)
+                surfaceID = UUID()
                 // AVFoundation may report a decoding error after accepting the item.
                 for _ in 0..<200 {
                     if item.status != .unknown { break }
@@ -794,12 +881,33 @@ struct Review: View {
             }
         }
     }
+    private func retryCleanCopy() {
+        guard saved, missingCopy, !busy else { return }
+        let export = plan
+        pause()
+        busy = true
+        retryingCopy = true
+        Task {
+            defer { retryingCopy = false; busy = false }
+            do {
+                try await export.retryCleanCopy(url)
+                missingCopy = false
+            } catch Plan.SaveError.photosDenied {
+                problem = "The main video is saved. Allow Photos access in Settings and retry the clean copy."
+                copyFailed = true
+            } catch {
+                problem = error.localizedDescription
+                copyFailed = true
+            }
+        }
+    }
+
     func save(omitEnding: Bool = false, shareOnly: Bool = false, skipTarget: Bool = false) {
         guard !busy else { return }
         pause()
         if !shareOnly && !skipTarget && model.host?[.target] == true && options.askForTarget == true &&
             showTarget && target.isEmpty {
-            targetDraft = model.targetName
+            targetDraft = ""
             askingTarget = true
             return
         }
@@ -852,20 +960,39 @@ struct Review: View {
 
 private struct PlayerSurface: UIViewRepresentable {
     let player: AVPlayer
+    let visibility: (UUID, Bool) -> Void
     final class Surface: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
+        let identity = UUID()
+        var observation: NSKeyValueObservation?
+        var visibility: ((UUID, Bool) -> Void)?
     }
     func makeUIView(context: Context) -> Surface { Surface() }
     func updateUIView(_ view: Surface, context: Context) {
-        let layer = view.layer as? AVPlayerLayer
-        layer?.videoGravity = .resizeAspect
-        layer?.player = player
+        guard let layer = view.layer as? AVPlayerLayer else { return }
+        view.visibility = visibility
+        guard view.observation == nil else { return }
+        layer.videoGravity = .resizeAspect
+        layer.player = player
+        view.observation = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak view] _, _ in
+            DispatchQueue.main.async { [weak view] in
+                guard let view, let layer = view.layer as? AVPlayerLayer else { return }
+                view.visibility?(view.identity, layer.isReadyForDisplay)
+            }
+        }
+    }
+    static func dismantleUIView(_ view: Surface, coordinator: ()) {
+        view.observation = nil
+        let id = view.identity, update = view.visibility
+        DispatchQueue.main.async { update?(id, false) }
+        view.visibility = nil
+        (view.layer as? AVPlayerLayer)?.player = nil
     }
 }
 
 private struct LayoutPicture: View {
     let choice: Layout
-    let wide, left: Bool
+    let wide, compact: Bool
 
     var body: some View {
         let direction = wide ? AnyLayout(HStackLayout(spacing: 1)) : AnyLayout(VStackLayout(spacing: 1))
@@ -879,7 +1006,7 @@ private struct LayoutPicture: View {
                 Color.cream.overlay { Image(systemName: "person.fill").font(.system(size: 13)) }
             }
         }
-        .overlay(alignment: left ? .topLeading : .topTrailing) {
+        .overlay(alignment: .topTrailing) {
             if choice == .bubble {
                 Image(systemName: "person.circle.fill").font(.system(size: 18))
                     .background(.white, in: Circle()).padding(2)
@@ -891,7 +1018,7 @@ private struct LayoutPicture: View {
                     .foregroundStyle(.white).padding(2).background(Color.navy)
             }
         }
-        .frame(height: 42).clipShape(RoundedRectangle(cornerRadius: 8))
+        .frame(height: compact ? 32 : 42).clipShape(RoundedRectangle(cornerRadius: 8))
         .accessibilityHidden(true)
     }
 }

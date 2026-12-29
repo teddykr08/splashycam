@@ -79,6 +79,21 @@ struct SightTests {
         }
         let off = SightCrop(size: sensor, field: 70, zoom: 1, sight: nil)
         precondition(off.shift == .zero && off.scale == 1)
-        print("Sight tests passed")
+        let window = CGSize(width: 1080, height: 960)
+        let view = CGSize(width: 960, height: 1080)
+        let tall = ScopeGuide.rect(view: view, window: window, wide: false, split: false)
+        precondition(abs(tall.width - 607.5) < 0.001 && tall.midX == 480 && tall.height == 1080)
+        let wide = ScopeGuide.rect(view: view, window: window, wide: true, split: false)
+        precondition(wide.width == 960 && wide.height == 540 && wide.midY == 540)
+        for screen in [CGSize(width: 667, height: 375), CGSize(width: 478, height: 440)] {
+            for split in [true, false] {
+                for wide in [true, false] {
+                    let gate = ScopeGuide.rect(view: screen, window: window, wide: wide, split: split)
+                    precondition(CGRect(origin: .zero, size: screen).contains(gate))
+                    precondition(abs(gate.midX - screen.width/2) < 0.001 && abs(gate.midY - screen.height/2) < 0.001)
+                }
+            }
+        }
+        print("Sight and scope guide tests passed")
     }
 }

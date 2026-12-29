@@ -66,7 +66,6 @@ struct Plan {
     var wideOverride: Bool?
     var full = false
     var ending: Ending?
-    var bubbleLeft = false
     var scoped: Bool { take.scope != nil && !original && !full }
     var wide: Bool { original ? take.turn != 0 : wideOverride ?? (take.scope == nil && take.turn != 0) }
     var fillOverride: Bool?
@@ -123,7 +122,7 @@ struct Plan {
     enum HUDLayer { case fixed, timer, clock }
 
     // The live canvas and movie compositor share these coordinates and type styles.
-    func drawStats(_ layer: HUDLayer, elapsed: Double = 0, canvas: CGSize) {
+    func drawStats(_ layer: HUDLayer, elapsed: Double = 0, canvas: CGSize, live: Bool = false) {
         let navy = UIColor(Color.navy)
         let cream = UIColor(Color.cream)
         guard let context = UIGraphicsGetCurrentContext() else { return }
@@ -184,7 +183,7 @@ struct Plan {
             UIColor.systemRed.setFill()
             context.fillEllipse(in: CGRect(x: 96, y: 112, width: 38, height: 38))
             text("REC", in: CGRect(x: 148, y: 90, width: 116, height: 80), size: 58)
-            if take.dual {
+            if take.dual && !live {
                 text("②", in: CGRect(x: 278, y: 90, width: 66, height: 80), size: 54)
             }
         }
@@ -193,7 +192,7 @@ struct Plan {
         if options.zoom { metrics.append(("START ZOOM", String(format: "%.2g×", take.zoom))) }
         if options.shows(.speed) { metrics.append(("SPEED", String(format: "%g×", cut.speed))) }
         if options.shows(.filter) { metrics.append(("FILTER", options.look.rawValue)) }
-        if options.shows(.orientation) { metrics.append(("ORIENTATION", take.turn == 0 ? "Portrait" : "Landscape")) }
+        if options.shows(.orientation) { metrics.append(("CAPTURED", take.turn == 0 ? "Portrait" : "Landscape")) }
         let card = Self.statsCard
         let width = (canvas.width - 2 * card.minX) / CGFloat(max(1, metrics.count))
         for (index, metric) in metrics.enumerated() {
@@ -263,7 +262,7 @@ struct Plan {
         // Leave the timer above the face and the metrics below it.
         if take.scope != nil {
             let picture = rearPanel
-            return CGRect(x: bubbleLeft ? picture.minX + 76 : picture.maxX - 292,
+            return CGRect(x: picture.maxX - 292,
                           y: picture.maxY - 488, width: 216, height: 216)
         }
         return CGRect(x: size.width - 360, y: size.height - 528, width: 270, height: 270)
@@ -361,7 +360,7 @@ struct Plan {
     func export(_ url: URL) async throws -> URL {
         let (source, composition) = try await make(url)
         guard let exporter = AVAssetExportSession(asset: source, presetName: AVAssetExportPresetHighestQuality) else { throw Failure("Cannot create export.") }
-        let out = try Clips.destination()
+        let out = try Clips.destination(recorded: take.date, wide: wide)
         exporter.videoComposition = composition
         exporter.timeRange = CMTimeRange(start: .zero, duration: try await source.load(.duration))
         exporter.audioTimePitchAlgorithm = .timeDomain
@@ -401,6 +400,21 @@ struct Plan {
         return try await saveCopies(url, add: Self.addToPhotos)
     }
 
+    func retryCleanCopy(_ url: URL) async throws {
+        guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else {
+            throw SaveError.photosDenied
+        }
+        try await saveCleanCopy(url, add: Self.addToPhotos)
+    }
+
+    func saveCleanCopy(_ url: URL, add: (URL) async throws -> Void) async throws {
+        var plain = self
+        plain.original = true
+        let copy = try await plain.export(url)
+        defer { try? FileManager.default.removeItem(at: copy) }
+        try await add(copy)
+    }
+
     func saveCopies(_ url: URL, add: (URL) async throws -> Void) async throws -> SavedClip {
         if let bytes = RecentClips.availableBytes(), bytes < 150_000_000 {
             throw Failure("Free up space on your iPhone, then try saving again.")
@@ -413,15 +427,8 @@ struct Plan {
             throw error
         }
         if options.saveCleanCopy {
-            do {
-                var plain = self
-                plain.original = true
-                let copy = try await plain.export(url)
-                defer { try? FileManager.default.removeItem(at: copy) }
-                try await add(copy)
-            } catch {
-                return SavedClip(file: result, missingCleanCopy: true)
-            }
+            do { try await saveCleanCopy(url, add: add) }
+            catch { return SavedClip(file: result, missingCleanCopy: true) }
         }
         return SavedClip(file: result, missingCleanCopy: false)
     }
@@ -452,7 +459,7 @@ final class FrameRecipe: NSObject, AVVideoCompositionInstructionProtocol, @unche
         } else {
             overlay = plan.graphics()
         }
-        if trackID == 1 && plan.take.frontEnd != nil && (plan.layout.split || plan.layout == .bubble) {
+        if trackID == 1 && plan.take.frontEnd != nil && plan.layout.usesStats && !plan.original {
             var rear = plan
             if !plan.layout.split { rear.layout = .stats }
             rear.take.dual = false

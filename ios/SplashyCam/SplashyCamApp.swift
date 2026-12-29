@@ -85,6 +85,7 @@ struct CameraScreen: View {
     @StateObject private var model = CameraModel()
     @State private var options = Options.load()
     @AppStorage(Options.advancedKey) private var advanced = false
+    @AppStorage("reviewLook") private var reviewLook = Data()
     @AppStorage("SplashyCam.setupComplete") private var setupComplete = false
     @AppStorage("SplashyCam.hostWelcomeSeen") private var hostWelcomeSeen = false
     @State private var attaching = false
@@ -135,7 +136,7 @@ struct CameraScreen: View {
                 }
             } else if needsSetup {
                 CameraChoice(title: attaching ? "Attach your phone" : "How are you filming?",
-                             message: attaching ? "Keep the rear lenses clear and facing forward. Scope detects the position and remembers your aim for each lens." : "You can switch anytime in Mods → Camera.") {
+                             message: attaching ? "Keep the rear lenses clear and facing forward. Scope detects the position and remembers your aim for each lens." : "Play water games away from traffic. Get permission to play there and to film everyone in the shot.") {
                     if attaching {
                         MountGuide()
                         Button("Check my aim") { startCamera(mounted: true) }.buttonStyle(SplashButton())
@@ -177,27 +178,41 @@ struct CameraScreen: View {
                             Viewfinder(feed: feed, turn: model.turn)
                             TimelineView(.periodic(from: start, by: 0.1)) { tick in
                                 let count = max(1, 3 - Int(max(0, tick.date.timeIntervalSince(start))))
-                                HStack(spacing: 16) {
+                                HStack(spacing: 12) {
                                     Circle().fill(.red).frame(width: 16, height: 16)
-                                    Text("You’re on").font(.headlineBrand(28))
-                                    Text(String(count)).font(.headlineBrand(42)).monospacedDigit()
+                                    Text("REC SELFIE").font(.system(size: 21, weight: .heavy))
+                                    Text(String(count)).font(.system(size: 42, weight: .heavy)).monospacedDigit()
                                 }
-                                .foregroundStyle(Color.cream).padding(.horizontal, 22).padding(.vertical, 8)
-                                .background(Color.navy.opacity(0.9), in: Capsule())
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                                .foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 10)
+                                .background(Color.navy, in: RoundedRectangle(cornerRadius: 20))
+                                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.red, lineWidth: 3))
+                                .padding(.horizontal, 10)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Recording selfie with front camera and microphone")
+                                .accessibilityValue("\(count) seconds remaining")
                                 .frame(maxHeight: .infinity, alignment: .top).padding(.top, 16).padding(safe)
                             }
-                        } else {
+                        } else if model.savingEnding {
                             ProgressView("Saving clip…").tint(.white).foregroundStyle(.white)
+                        } else {
+                            VStack(spacing: 8) {
+                                ProgressView("Preparing 3-second selfie…").tint(.white)
+                                Text("Front camera + mic")
+                            }.foregroundStyle(.white)
                         }
-                        Button(action: model.stopEnding) {
-                            HStack {
-                                RoundedRectangle(cornerRadius: 5).fill(.red).frame(width: 23, height: 23)
-                                Text("Stop")
-                            }
-                        }.buttonStyle(SplashButton(fill: .cream))
-                            .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 22).padding(safe)
+                        if !model.savingEnding {
+                            Button(action: model.stopEnding) {
+                                HStack {
+                                    RoundedRectangle(cornerRadius: 5).fill(.red).frame(width: 23, height: 23)
+                                    Text(model.endingStart == nil ? "Skip" : "Stop")
+                                        .accessibilityLabel(model.endingStart == nil ? "Skip selfie" : "Stop selfie")
+                                }
+                            }.buttonStyle(SplashButton(fill: .cream))
+                                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 22).padding(safe)
+                        }
                     }
-                    .background(HardwareButtons(enabled: options.volume, action: model.stopEnding))
+                    .background(HardwareButtons(enabled: options.volume && !model.savingEnding, action: model.stopEnding))
                 }
             } else {
                 camera
@@ -245,6 +260,12 @@ struct CameraScreen: View {
                 }
                 if args.contains("-handheld") { options.sightEnabled = false }
                 demoRecording = args.contains("-recording")
+                if args.contains("-lowSpace") {
+                    model.state = .idle
+                    model.remainingSeconds = 3
+                    model.lowStorage = true
+                }
+                if args.contains("-finishing") { model.state = .finishing }
                 model.settings = args.contains("-mods") || args.contains("-editor")
                 model.showingRecent = args.contains("-recent")
                 if args.contains("-sideways") { model.turn = 1 }
@@ -264,7 +285,8 @@ struct CameraScreen: View {
             #endif
             if openOnLaunch { await model.open(options) }
         }
-        .onChange(of: phase) { _, value in
+        .onChange(of: phase, initial: true) { _, value in
+            model.setSceneReady(value == .active)
             if value == .background { model.background() }
             if value == .active && !model.active {
                 model.active = true
@@ -288,7 +310,10 @@ struct CameraScreen: View {
             [.idle, .starting, .recording, .finishing].contains(model.state)
     }
 
-    private var storagePollInterval: Int { phase == .active ? (recording ? 2 : 10) : 0 }
+    private var storagePollInterval: Int {
+        // A synthetic preview has its own storage state until Recheck.
+        phase == .active && !demo ? (recording ? 2 : 10) : 0
+    }
 
     func restart() {
         guard !demo else { return }
@@ -311,8 +336,9 @@ struct CameraScreen: View {
                 Circle().fill(Color.red).frame(width: 11, height: 11)
                     .accessibilityLabel("Recording")
                 if options.shows(.rec) { Text("REC") }
+                Image(systemName: "mic.fill").accessibilityLabel("Microphone recording")
             }
-            if front != nil { Image(systemName: "2.circle") }
+            if front != nil { Image(systemName: "2.circle").accessibilityLabel("Both cameras") }
         }.font(.system(size: 18, weight: .bold, design: .monospaced))
     }
 
@@ -379,6 +405,32 @@ struct CameraScreen: View {
         .foregroundStyle(Color.cream).padding(.horizontal, 22)
     }
 
+    @ViewBuilder private var scopeGuide: some View {
+        if scoped && sideways && !model.zeroing && (canEdit || recording) {
+            let format = Review.scopeFraming(data: reviewLook, advanced: advanced,
+                                            dual: recording && !demo ? model.info.dual : front != nil)
+            let source = model.scopeWindow
+            GeometryReader { geo in
+                let size = geo.size
+                // Both stages aspect-fill the same rotated sensor window.
+                let bounds = CGRect(origin: .zero, size: size)
+                let gate = ScopeGuide.rect(view: size, window: source, wide: format.wide, split: format.split)
+                if !format.full && gate != bounds {
+                    Path { path in
+                        path.addRect(bounds)
+                        path.addRect(gate)
+                    }.fill(.black.opacity(0.29), style: FillStyle(eoFill: true))
+                    Path(gate).stroke(Color.cream.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                }
+                Text((format.full ? "Full · " : "") + (format.wide ? "16:9" : "9:16"))
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Color.cream).padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Color.navy.opacity(0.8), in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 12)
+            }.allowsHitTesting(false)
+        }
+    }
+
     private var scopeCorners: some View {
         Canvas { context, size in
             for x in [CGFloat(0), size.width] {
@@ -416,7 +468,9 @@ struct CameraScreen: View {
                             }
                         } else { Spacer() }
                     }.frame(maxHeight: .infinity)
-                    shutter
+                    if model.state == .finishing {
+                        Color.clear.frame(height: 86)
+                    } else { shutter }
                     modsButton.frame(maxHeight: .infinity)
                 }
             }
@@ -458,7 +512,7 @@ struct CameraScreen: View {
                                 model.calibrate(CGPoint(x: geo.size.width/2 + dx, y: geo.size.height/2 + dy),
                                                 size: geo.size, options: options)
                             } label: {
-                                Image(systemName: "arrow." + direction).frame(width: 40, height: 44)
+                                Image(systemName: "arrow." + direction).frame(width: 44, height: 44)
                                     .background(Color.navy, in: Capsule())
                             }.accessibilityLabel("Shift crop " + direction)
                         }
@@ -506,9 +560,10 @@ struct CameraScreen: View {
                     } else if demo {
                         DemoScene().overlay { mark }
                     }
+                    scopeGuide
                     if model.zeroing && model.state == .idle {
                         calibration
-                    } else if !sideways && !model.zeroing {
+                    } else if !sideways && !model.zeroing && model.state != .finishing {
                         VStack(spacing: 16) {
                             Spacer()
                             if options.zoom { zoomPill }
@@ -535,12 +590,14 @@ struct CameraScreen: View {
             } else if demo {
                 DemoScene()
             }
+            scopeGuide
             mark
             if recording || front != nil || options.raise || options.endOnMe {
                 HStack(spacing: 6) {
                     if recording {
                         Circle().fill(Color.red).frame(width: 10, height: 10)
                         Text("REC")
+                        Image(systemName: "mic.fill").accessibilityLabel("Microphone recording")
                     } else if options.raise {
                         Text("AUTO").accessibilityLabel("Raise to record enabled")
                     }
@@ -571,6 +628,50 @@ struct CameraScreen: View {
         }
         .allowsHitTesting(!startingCamera && model.state != .finishing)
         .background(HardwareButtons(enabled: model.enabled && options.volume) { model.toggle() })
+    }
+
+    private var unsupportedPair: Bool {
+        !demo && options.scope && options.filmMeToo == true && !Capture.supportsScopePair
+    }
+
+    private func frontNotice(_ safe: EdgeInsets) -> some View {
+        HStack(spacing: 6) {
+            Text(unsupportedPair ? "Scope · Rear camera only" : "Front paused · Rear only")
+                .font(.brandDetail).multilineTextAlignment(.center)
+            if !recording && !unsupportedPair {
+                Button("Retry front") { Task { await model.retryFront(options) } }
+                    .font(.headlineBrand(15)).frame(minHeight: 44).contentShape(Rectangle())
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .padding(.horizontal, 12).padding(.vertical, recording || unsupportedPair ? 7 : 0)
+        .background(Color.cream, in: Capsule()).foregroundStyle(Color.warning)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(.top, safe.top + (sideways ? 49 : advanced ? 100 : 68))
+        .padding(.horizontal, sideways ? 124 : 16)
+    }
+
+    @ViewBuilder private var storageNotice: some View {
+        if model.storageBlocked {
+            VStack(spacing: 8) {
+                Label("Free space to record", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headlineBrand(19))
+                Text("Less than 5 seconds left. Save a clip before deleting its original.")
+                    .font(.brandDetail).multilineTextAlignment(.center)
+                HStack {
+                    Button("Recent clips") {
+                        model.refreshRecent()
+                        model.showingRecent = true
+                    }.buttonStyle(SplashButton(fill: .sky))
+                    Button("Recheck") { model.checkStorage() }.buttonStyle(SplashButton())
+                }
+            }.dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .padding(14).frame(maxWidth: 325).foregroundStyle(Color.navy).cardSurface()
+        } else {
+            Label("Low storage · About \(model.remainingSeconds ?? 0)s left", systemImage: "exclamationmark.triangle.fill")
+                .font(.brandDetail).padding(10).background(Color.cream, in: Capsule())
+                .foregroundStyle(Color.warning).offset(y: 54).allowsHitTesting(false)
+        }
     }
 
     var camera: some View {
@@ -612,29 +713,34 @@ struct CameraScreen: View {
                             .disabled(startingCamera)
                     }
                 }
-                if advanced && !model.zeroing && (recording || canEdit) && (options.endOnMe || (!recording && options.raise)) {
-                    HStack(spacing: 6) {
-                        if !recording && options.raise { Text("AUTO").accessibilityLabel("Raise to record enabled") }
-                        if options.endOnMe { Text("+ SELFIE").accessibilityLabel("Selfie after manual stop") }
-                    }
-                    .font(.system(size: 14, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color.cream).padding(7).background(Color.navy.opacity(0.9), in: Capsule())
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, sideways ? 8 : 64).padding(hudInsets).allowsHitTesting(false)
+                if advanced && !model.zeroing && (recording || canEdit) && (options.endOnMe || (!recording && options.raise) || (recording && !scoped)) {
+                    let portraitSplit = !sideways && !scoped && face == .split && front != nil
+                    GeometryReader { area in
+                        HStack(spacing: 6) {
+                            if recording && !scoped {
+                                Image(systemName: "mic.fill").accessibilityLabel("Microphone recording")
+                                if front != nil { Image(systemName: "2.circle").accessibilityLabel("Both cameras") }
+                            }
+                            if !recording && options.raise { Text("AUTO").accessibilityLabel("Raise to record enabled") }
+                            if options.endOnMe { Text("+ SELFIE").accessibilityLabel("Selfie after manual stop") }
+                        }
+                        .font(.system(size: 14, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color.cream).padding(7).background(Color.navy.opacity(0.9), in: Capsule())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .padding(.top, portraitSplit ? max(0, area.size.height / 3 - 38) : hudInsets.top + (sideways ? 8 : 64))
+                    }.allowsHitTesting(false)
                 }
-                if model.frontPaused && !model.zeroing && (model.state == .idle || recording) {
-                    Text("Front camera unavailable · Rear camera only")
-                        .font(.brandDetail).multilineTextAlignment(.center)
-                        .padding(10).background(Color.cream, in: Capsule())
-                        .foregroundStyle(Color.warning)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .padding(.top, safe.top + (scoped && !sideways ? 40 : 8))
-                        .padding(.horizontal, sideways ? 120 : 12).allowsHitTesting(false)
+                if (model.frontPaused || unsupportedPair) && !model.zeroing && (model.state == .idle || recording) {
+                    frontNotice(safe)
                 }
                 if model.lowStorage && !model.zeroing && (recording || model.state == .idle) {
-                    Label("Low storage · About \(model.remainingSeconds ?? 0)s left", systemImage: "exclamationmark.triangle.fill")
-                        .font(.brandDetail).padding(10).background(Color.cream, in: Capsule())
-                        .foregroundStyle(Color.warning).offset(y: 54).allowsHitTesting(false)
+                    storageNotice
+                }
+                if model.state == .finishing {
+                    Color.black.opacity(0.36)
+                    ProgressView(model.clip == nil ? "Finishing clip…" : "Opening clip…")
+                        .tint(.white).foregroundStyle(.white).padding(16)
+                        .background(Color.navy, in: RoundedRectangle(cornerRadius: 16))
                 }
                 if model.settings {
                     ModsDrawer(options: $options, turn: model.turn, safe: safe, done: dismissMods, model: model)
@@ -650,7 +756,8 @@ struct CameraScreen: View {
     @ViewBuilder
     private func livePreview(_ rear: PreviewFeed, safe: EdgeInsets) -> some View {
         let split = !scoped && face == .split && front != nil && !model.zeroing
-        // Keep the rear optical centre at screen centre even in Split.
+        // Keep the rear optical centre fixed. Put the front feed opposite
+        // the shutter in both rotations and before and during recording.
         Viewfinder(feed: rear, turn: model.turn)
             .overlay {
                 if split, let front {
@@ -658,7 +765,7 @@ struct CameraScreen: View {
                         Viewfinder(feed: front, turn: model.turn)
                             .frame(width: sideways ? geo.size.width / 3 : geo.size.width,
                                    height: sideways ? geo.size.height : geo.size.height / 3)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                 }
             }
@@ -740,7 +847,7 @@ struct CameraScreen: View {
                     context.scaleBy(x: scale, y: scale)
                     UIGraphicsPushContext(context)
                     defer { UIGraphicsPopContext() }
-                    plan.drawStats(.fixed, canvas: canvas)
+                    plan.drawStats(.fixed, canvas: canvas, live: true)
                     plan.drawStats(.timer, elapsed: elapsed, canvas: canvas)
                     plan.drawStats(.clock, elapsed: elapsed, canvas: canvas)
                 }
@@ -773,8 +880,7 @@ struct CameraScreen: View {
                     let width = geometry.size.width + 2 * margin
                     let statsHeight = (1920 - Plan.statsCard.minY) * width / 1080
                     let aboveStats = recording && !sideways ? statsHeight : 0
-                    let splitPortrait = !sideways && face == .split && front != nil
-                    let rightStack = recording && (sideways || splitPortrait)
+                    let rightStack = recording && sideways
                     let timerInset = width * 264 / 1920 - margin
                     let centerX = rightStack ? geometry.size.width - max(72, timerInset) : geometry.size.width / 2
                     let shutterY = sideways ? geometry.size.height / 2 + (recording && options.zoom ? 18 : 0)
@@ -801,23 +907,37 @@ struct CameraScreen: View {
         let stops = ([CGFloat(0.5),1,2] + [Capture.teleZoom].compactMap { $0 }).filter {
             ($0 != 0.5 || hasUltra || demo) && (!recording || $0 >= base) && $0 <= maximum + 0.001
         }
-        let selected = stops.min { abs($0-current) < abs($1-current) }
-        let columns = Array(repeating: GridItem(.fixed(40), spacing: 5), count: compact ? 2 : max(1, stops.count))
+        let isPreset = stops.contains { abs($0 - current) < 0.005 }
+        let columns = Array(repeating: GridItem(.fixed(44), spacing: 1), count: compact ? 2 : max(1, stops.count))
         return LazyVGrid(columns: columns, spacing: 5) {
             ForEach(stops,id: \.self) { value in
-                let active = value == selected
+                let active = abs(value - current) < 0.005
                 Button { model.select(value, options: options) } label: {
-                    Text(active ? String(format:"%.2g×", current) : String(format:"%g", value))
+                    Text(String(format: "%g×", value))
                         .font(.headlineBrand(16)).lineLimit(1).minimumScaleFactor(0.65)
                         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .foregroundStyle(Color.navy)
                         .frame(width: 40,height: 40)
                         .background(active ? Color.sky : .clear, in: Circle())
                         .overlay { if active { Circle().strokeBorder(Color.navy, lineWidth: 2) } }
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }.frame(width: CGFloat(columns.count * 45 - 1)).padding(4)
+            .sticker(RoundedRectangle(cornerRadius: 26), fill: .cream)
+            .overlay(alignment: sideways && recording && !scoped ? .leading : .top) {
+                if !isPreset && (!advanced || !scoped) {
+                    Text(String(format: "%.2f×", current))
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color.cream).padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.navy, in: Capsule())
+                        .fixedSize()
+                        .offset(x: sideways && recording && !scoped ? -72 : 0,
+                                y: sideways && recording && !scoped ? 0 : -23)
+                        .allowsHitTesting(false)
                 }
             }
-        }.frame(width: CGFloat(columns.count * 45 - 5)).padding(6)
-            .sticker(RoundedRectangle(cornerRadius: 26), fill: .cream)
     }
     var shutter: some View {
         Circle().fill(Color.cream).frame(width: 86, height: 86)
@@ -852,6 +972,8 @@ struct CameraScreen: View {
                 initialZoom = nil
                 dragged = false
             })
+            .opacity(model.storageBlocked || model.state == .finishing ? 0.35 : 1)
+            .disabled(model.storageBlocked || model.state == .finishing)
             .accessibilityLabel(recording ? "Stop recording" : "Record")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { model.toggle() }

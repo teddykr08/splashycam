@@ -21,7 +21,7 @@ enum ClipRule: Int, CaseIterable {
         case .ending: "End on me · Record 3 seconds with the front camera and mic after you tap stop."
         case .clean: "Save a second, clean rear-camera copy."
         case .crosshair: "Show the crosshair in the saved clip."
-        case .both: "Record your face and the rear view together in both Scope and Handheld on supported phones."
+        case .both: "Record the front and rear cameras with mic audio in both Scope and Handheld on supported phones."
         }
     }
 }
@@ -138,10 +138,16 @@ struct HostAgreement: Codable {
         // Either mode may have been switched off independently since acceptance.
         if original[.both] {
             if options.filmMeToo == true { options.filmMeToo = previous[.both] }
-            if options.face == .bubble && previousFace == .off { options.face = .off }
+            // Changing Bubble to Split changes framing, not consent.
+            if previousFace == .off { options.face = .off }
         }
         for rule in original.requested where rule != .both && original[rule] && options.ruleEnabled(rule) {
             options.setRule(rule, previous[rule])
+        }
+        // Legacy codes can force options off. Restore non-capture choices
+        // only while they still match that request. Never restart a selfie.
+        for rule in [ClipRule.date, .clean] where original.sets(rule) && !original[rule] {
+            if !options.ruleEnabled(rule) { options.setRule(rule, previous[rule]) }
         }
         options.askForTarget = nil
     }
@@ -161,6 +167,13 @@ struct HostAgreement: Codable {
 
 extension CameraModel {
     var host: HostRules? { agreement?.original }
+
+    func frontRuleUnavailable(_ options: Options) -> Bool {
+        guard host?[.both] == true, options.ruleEnabled(.both) else { return false }
+        if options.scope && !Capture.supportsScopePair { return true }
+        if !options.scope && !Capture.supportsHandheldPair { return true }
+        return frontPaused && camera?.scope == options.scope
+    }
 
     func accept(_ rules: HostRules, options: inout Options) {
         agreement?.remove(from: &options)
@@ -203,8 +216,6 @@ struct HostRulesScreen: View {
                     BrandTitle(text: "got a host code?", size: 31)
                         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     entry
-                    Button("skip, i don't have one", action: finish)
-                        .buttonStyle(SplashButton(fill: .white)).frame(maxWidth: .infinity)
                 } else {
                     HStack {
                         BrandTitle(text: "host rules")
@@ -225,6 +236,15 @@ struct HostRulesScreen: View {
             }.padding(20)
         }
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if firstLaunch {
+                Button("skip, i don't have one", action: finish)
+                    .buttonStyle(SplashButton(fill: .white))
+                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background(Color.cream)
+                    .overlay(alignment: .top) { Divider() }
+            }
+        }
         .foregroundStyle(Color.navy).font(.brandLabel).background(SplashBackdrop())
         .sheet(isPresented: $making) { MakeHostCode() }
     }
@@ -260,6 +280,7 @@ struct HostRulesScreen: View {
 
     private func current(_ rules: HostRules) -> some View {
         let changed = rules.differs(from: options)
+        let unavailable = model.frontRuleUnavailable(options)
         return VStack(alignment: .leading, spacing: 12) {
             Text("your host’s rules").font(.headlineBrand(21))
             ForEach(rules.requested, id: \.self) { rule in
@@ -269,6 +290,10 @@ struct HostRulesScreen: View {
                         set: { options.setRule(rule, $0) }
                     )).tint(.sky)
                     if rules.changed(rule, in: options) { HostNote() }
+                    if rule == .both {
+                        Text("Applies to Scope and Handheld. Turn off End on me separately to skip selfies.")
+                            .font(.brandDetail)
+                    }
                     if rule == .ending {
                         Text("Record 3 seconds with the front camera and mic after you tap stop.")
                             .font(.brandDetail)
@@ -276,11 +301,15 @@ struct HostRulesScreen: View {
                 }
             }
             Text("You can change any rule. Your host decides what counts.").font(.brandDetail)
+            if unavailable {
+                Text("Both cameras requested. This mode is using the rear camera only.")
+                    .foregroundStyle(Color.warning).font(.brandDetail)
+            }
             Button {
                 rules.apply(to: &options)
                 options.persist()
             } label: {
-                Text(changed ? "reset to host settings" : "matches your host")
+                Text(changed ? "reset to host settings" : unavailable ? "rear camera only" : "matches your host")
                     .multilineTextAlignment(.center).padding(.vertical, 8).frame(maxWidth: .infinity)
             }.buttonStyle(SplashButton(fill: changed ? .tangerine : Color.gray.opacity(0.3)))
                 .disabled(!changed)

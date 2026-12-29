@@ -120,6 +120,10 @@ final class Capture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSamp
         return discovery.supportedMultiCamDeviceSets.contains { $0.contains(ultra) && $0.contains(selfie) }
     }()
 
+    static var supportsHandheldPair: Bool {
+        AVCaptureMultiCamSession.isMultiCamSupported
+    }
+
     static let teleZoom: CGFloat? = {
         guard let main = available.first(where: { $0.deviceType == mainType }),
               let tele = available.first(where: { $0.deviceType == teleType }) else { return nil }

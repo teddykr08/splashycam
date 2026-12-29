@@ -21,9 +21,16 @@ struct Failure: LocalizedError {
 enum Clips {
     static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SplashyCapture")
     static func clear() { try? FileManager.default.removeItem(at: folder) }
-    static func destination() throws -> URL {
+    static func destination(recorded: Date? = nil, wide: Bool = false) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder.appendingPathComponent(UUID().uuidString + ".mov")
+        let id = UUID().uuidString
+        guard let recorded else { return folder.appendingPathComponent(id + ".mov") }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HHmmss"
+        let kind = wide ? "Landscape" : "Vertical"
+        let name = "Splashy Cam \(format.string(from: recorded)) \(kind) \(id.prefix(8)).mov"
+        return folder.appendingPathComponent(name)
     }
 
 }
@@ -46,6 +53,7 @@ final class Movie {
     private let metadataQueue = DispatchQueue(label: "cam.metadata", qos: .utility)
     private var lastCheckpoint = -Double.infinity
     private var dirty = false
+    private var hasVideoInterval = false
     private var firstTime = CMTime.zero
     private let temporary: Bool
     init(width: Int, take: Take, temporary: Bool = false) throws {
@@ -123,6 +131,7 @@ final class Movie {
         }
         context.render(frame, to: buffer)
         if !adaptor.append(buffer, withPresentationTime: time) { failed = true }
+        else if time > firstTime { hasVideoInterval = true }
         return buffer
     }
 
@@ -131,7 +140,17 @@ final class Movie {
         try JSONEncoder().encode(take).write(to: metadata, options: .atomic)
     }
 
+    struct EmptyTake: Error {}
+
     func finish(notice: String? = nil, _ completion: @escaping (Result<URL, Error>) -> Void) {
+        // A tap before the second video timestamp has no playable interval.
+        if !hasVideoInterval && !failed && writer.status == .writing {
+            writer.cancelWriting()
+            // This URL is still private to this writer, never a committed clip.
+            try? FileManager.default.removeItem(at: temporary ? url : url.deletingLastPathComponent())
+            completion(.failure(EmptyTake()))
+            return
+        }
         guard started, writer.status == .writing else {
             if writer.status == .writing { writer.cancelWriting() }
             completion(.failure(writer.error ?? Failure("No usable video. Try a longer clip or turn off the front camera.")))

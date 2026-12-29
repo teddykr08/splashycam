@@ -214,6 +214,16 @@ struct InkEditor: View {
         .padding(.top, landscape ? 8 : 20).background(SplashBackdrop()).tint(.navy).preferredColorScheme(.light)
     }
 
+    private struct Swatch {
+        let name: String
+        let rgb: Int
+    }
+    private let inkColors = [
+        Swatch(name: "White", rgb: 0xFFFFFF), Swatch(name: "Mint", rgb: 0x31D69D),
+        Swatch(name: "Red", rgb: 0xFF433D), Swatch(name: "Blue", rgb: 0x4C9FFF),
+        Swatch(name: "Yellow", rgb: 0xFFCC50), Swatch(name: "Pink", rgb: 0xFC64B6)
+    ]
+
     private var adjustments: some View {
         ScrollView {
             VStack(spacing: landscape ? 10 : 16) {
@@ -221,7 +231,8 @@ struct InkEditor: View {
                 SplashSegments("Crosshair style", selection: $ink.style,
                                Mark.allCases.map { ($0, $0.rawValue) })
                 HStack(spacing: 0) {
-                    ForEach([0xFFFFFF,0x31D69D,0xFF433D,0x4C9FFF,0xFFCC50,0xFC64B6],id: \.self) { hex in
+                    ForEach(inkColors, id: \.rgb) { choice in
+                        let hex = choice.rgb
                         var sample: Ink { var s = Ink(); s.rgb = hex; return s }
                         Button { ink.rgb = hex } label: {
                             Circle().fill(Color(uiColor: sample.ui)).frame(width: 28, height: 28)
@@ -229,7 +240,8 @@ struct InkEditor: View {
                                 .padding(3).overlay(Circle().strokeBorder(ink.rgb == hex ? Color.navy : .clear, lineWidth: 2))
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .contentShape(Rectangle())
-                        }.accessibilityLabel(String(format: "Color %06X", hex))
+                        }.accessibilityLabel(choice.name)
+                            .accessibilityAddTraits(ink.rgb == hex ? .isSelected : [])
                     }
                     ColorPicker("Custom", selection: Binding(get: { Color(uiColor: ink.ui) }, set: { color in
                         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0

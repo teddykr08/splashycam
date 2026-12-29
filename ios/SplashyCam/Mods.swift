@@ -216,7 +216,7 @@ struct Mods: View {
                         .submitLabel(.done)
                     if !model.targetName.isEmpty {
                         Button { model.updateTarget("") } label: {
-                            Image(systemName: "xmark.circle.fill").frame(width: 36, height: 40)
+                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("Clear target name")
                     }
                 }.padding(.horizontal, 12).frame(minHeight: 44)
@@ -238,10 +238,13 @@ struct Mods: View {
             if model.host?[.both] == true {
                 rule
                 setting("Both cameras", "person.crop.circle.fill", Binding(
-                    get: { options.ruleEnabled(.both) }, set: { options.setRule(.both, $0) }))
+                    get: { options.ruleEnabled(.both) }, set: { options.setRule(.both, $0) }),
+                        "Record both cameras with sound in Scope and Handheld. End on me is separate.")
                 hostNote(.both)
-                if options.scope && !Capture.supportsScopePair && options.ruleEnabled(.both) {
-                    note("Both cameras aren’t available in Scope on this phone. Try Handheld.").padding(.bottom, 10)
+                if model.frontRuleUnavailable(options) {
+                    note(options.scope && Capture.supportsHandheldPair
+                         ? "Rear camera only in Scope. Try Handheld."
+                         : "Both cameras requested. Rear camera only right now.").padding(.bottom, 10)
                 }
             }
         }
@@ -249,7 +252,9 @@ struct Mods: View {
             HStack {
                 Label("Host rules", systemImage: "number")
                 Spacer()
-                if model.host?.differs(from: options) == true {
+                if model.frontRuleUnavailable(options) {
+                    Text("rear only").font(.brandDetail).foregroundStyle(Color.warning)
+                } else if model.host?.differs(from: options) == true {
                     Text("changed").font(.brandDetail).foregroundStyle(Color.warning)
                 }
                 Image(systemName: "chevron.right")
@@ -268,7 +273,7 @@ struct Mods: View {
         }.buttonStyle(.plain)
         Link(destination: URL(string: "https://splashycam.shop/buy")!) {
             HStack {
-                Label("Get the mount", systemImage: "cart")
+                Label("Shop optional phone mount", systemImage: "cart")
                 Spacer()
                 Image(systemName: "arrow.up.right")
             }.padding(14).cardSurface()
@@ -321,7 +326,7 @@ struct Mods: View {
             } else {
                 if model.host?[.both] != true {
                     setting("Front camera", "person.crop.circle.fill", frontEnabled,
-                            "Record both cameras together.")
+                            "Record the front and rear cameras with sound.")
                 }
                 if options.face != .off {
                     SplashSegments("Front camera layout", selection: $options.face,
@@ -347,7 +352,7 @@ struct Mods: View {
         .animation(.snappy(duration: 0.22), value: options.face != .off)
         group("Recording controls") {
             setting("Raise to record", "iphone.gen3", $options.raise,
-                    "Lift to start. Lower to stop.")
+                    "Lift to start recording video and sound automatically. Lower to stop.")
             if #available(iOS 17.2, *) {
                 rule
                 setting("Volume buttons", "speaker.wave.2.fill", $options.volume,
@@ -435,7 +440,7 @@ struct Mods: View {
             rule
             setting("Filter name", "camera.filters", visibility(.filter))
             rule
-            setting("Orientation label", "iphone.landscape", visibility(.orientation))
+            setting("Capture orientation", "iphone.landscape", visibility(.orientation))
         }
     }
 
@@ -519,8 +524,9 @@ struct RecentList: View {
                                     Text("Save").frame(maxWidth: .infinity)
                                 }
                             }.buttonStyle(SplashButton(fill: .sky, compact: true))
-                            Button("Delete now", role: .destructive) { deleting = item }
-                                .foregroundStyle(Color.warning).frame(minHeight: 44)
+                            Button(role: .destructive) { deleting = item } label: {
+                                Text("Delete now").frame(minHeight: 44).contentShape(Rectangle())
+                            }.foregroundStyle(Color.warning)
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(16).cardSurface()
                     }
                 }.padding()

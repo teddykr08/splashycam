@@ -104,3 +104,17 @@ struct SightCrop {
                       y: atan2(min(my, max(-my, dy)), focal)), abs(dx) > mx + 0.00001 || abs(dy) > my + 0.00001)
     }
 }
+
+/// The part of a sideways scope view retained by the default rear export panel.
+enum ScopeGuide {
+    static func rect(view: CGSize, window: CGSize, wide: Bool, split: Bool) -> CGRect {
+        let panel = split ? (wide ? CGSize(width: 1120, height: 780) : CGSize(width: 1080, height: 1008))
+                          : (wide ? CGSize(width: 1920, height: 1080) : CGSize(width: 1080, height: 1920))
+        let scale = max(view.width / window.height, view.height / window.width)
+        let outputScale = max(panel.width / window.height, panel.height / window.width)
+        let width = min(view.width, panel.width * scale / outputScale)
+        let height = min(view.height, panel.height * scale / outputScale)
+        return CGRect(x: (view.width - width) / 2, y: (view.height - height) / 2,
+                      width: width, height: height)
+    }
+}
