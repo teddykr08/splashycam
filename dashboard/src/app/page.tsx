@@ -13,7 +13,7 @@ import { firstParam, getStorefront } from "@/lib/storefront";
 
 const BENEFITS: { title: string; text: string }[] = [
   { title: "aim through your phone", text: "it sits on top like a scope." },
-  { title: "films every kill", text: "your phone's already rolling before they see you." },
+  { title: "film hands free", text: "start recording on your phone before the round." },
   { title: "clips onto any water gun", text: "pistols, soakers, the big ones. snaps on in seconds." },
   { title: "top scope or side scope", text: "same mount, your call." },
   { title: "free shipping", text: "nothing extra at checkout." },
@@ -82,7 +82,7 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
               <p className="sc-text">get 60 points in 30 seconds and win 10% off.</p>
               <ScopeGame src={game} poster="/play/poster.webp" />
               <p className="sc-text sc-try__app">
-                <strong>a free app is coming soon.</strong> crosshair, filters and zoom. no account.
+                <strong>free iPhone app coming soon.</strong> line up your shot in scope or film handheld. review your host’s camera settings before you accept. no account needed.
               </p>
             </div>
           </section>
