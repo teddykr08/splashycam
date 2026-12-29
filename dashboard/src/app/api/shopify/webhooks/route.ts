@@ -22,6 +22,8 @@ export async function POST(request: Request) {
   const rawBody = await request.text();
   const secret = process.env.SHOPIFY_WEBHOOK_SECRET ?? "";
   if (!verifyShopifyHmac(rawBody, request.headers.get("x-shopify-hmac-sha256"), secret)) {
+    // Says which half is wrong without printing either secret.
+    console.warn("[webhook] rejected", request.headers.get("x-shopify-topic"), secret ? "signature doesn't match" : "SHOPIFY_WEBHOOK_SECRET is missing");
     return NextResponse.json({ error: "invalid signature" }, { status: 401 });
   }
 
@@ -38,7 +40,11 @@ export async function POST(request: Request) {
 
     if (topic === "orders/create") {
       const parsed = parseOrder(order);
-      if (!parsed) return NextResponse.json({ ok: true, skipped: "no mount in order" });
+      if (!parsed) {
+        // Shopify's "Send test" lands here: signed right, but not one of our products.
+        console.info("[webhook] orders/create received, no mount in it", order.id);
+        return NextResponse.json({ ok: true, skipped: "no mount in order" });
+      }
       const result = await recordOrder(db, parsed);
       console.info("[webhook] orders/create", parsed.shopifyOrderId, result);
       return NextResponse.json({ ok: true, ...result });
