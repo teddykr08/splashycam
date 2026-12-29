@@ -8,18 +8,13 @@ import { revalidatePath } from "next/cache";
 import { findHostByToken } from "@/lib/host-data";
 import { HANDOFF_MAX_WRONG, normalizePickupCode, PICKUP_CODE_LENGTH, recordWrongCode } from "@/lib/rules";
 import { closeBoxOffer, parseShipTo } from "@/lib/school-box";
+import { editFlags, LOCKED_FLAG, NO_CODE, NOT_GIVEN, settle } from "@/lib/settle";
 import type { Json } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type HandoffState = { status: "idle" | "done" } | { status: "error"; message: string };
 
 const LOCKED = "Too many wrong codes. This order is locked; Splashy Cam will sort it out with you.";
-
-/** Adds a flag to an order's comma-separated flag list (once). */
-const withFlag = (flags: string | null, flag: string) => {
-  const list = (flags ?? "").split(",").filter(Boolean);
-  return list.includes(flag) ? list.join(",") : [...list, flag].join(",");
-};
 
 /**
  * The host types the buyer's pickup code at handoff → handed_off_at is set.
@@ -42,7 +37,7 @@ export async function confirmHandoff(token: string, orderId: string, _prev: Hand
       .maybeSingle();
     if (error) throw error;
     if (!order || order.status === "cancelled" || !order.pickup_code) return { status: "error", message: "Order not found." };
-    if (order.handed_off_at) return { status: "done" };
+    if (order.handed_off_at) return { status: "done" }; // undo a "no code" mark first
     if (order.handoff_locked_at) return { status: "error", message: LOCKED };
 
     if (code !== order.pickup_code) {
@@ -56,7 +51,7 @@ export async function confirmHandoff(token: string, orderId: string, _prev: Hand
         .update({
           handoff_wrong_count: next.count,
           handoff_wrong_since: next.since?.toISOString() ?? null,
-          ...(next.lock ? { handoff_locked_at: now.toISOString(), flag: withFlag(order.flag, "handoff_locked") } : {}),
+          ...(next.lock ? { handoff_locked_at: now.toISOString(), flag: editFlags(order.flag, [LOCKED_FLAG]) } : {}),
         })
         .eq("id", order.id)
         .eq("host_id", host.id);
@@ -69,9 +64,10 @@ export async function confirmHandoff(token: string, orderId: string, _prev: Hand
       return { status: "error", message: `That code doesn't match. Check it with the buyer. ${left} ${left === 1 ? "try" : "tries"} left this hour.` };
     }
 
+    // Their code is the buyer saying they got it, so it clears an earlier "no".
     const update = await db
       .from("orders")
-      .update({ handed_off_at: new Date().toISOString() })
+      .update({ handed_off_at: new Date().toISOString(), buyer_response: "none", flag: editFlags(order.flag, [], [NO_CODE, NOT_GIVEN]) })
       .eq("id", order.id)
       .eq("host_id", host.id)
       .is("handed_off_at", null);
@@ -130,16 +126,31 @@ export async function boxArrived(token: string, boxId: string) {
   revalidatePath(`/h/${token}`);
 }
 
-/** "Gave it to them": checks one name off (and back on, if they tapped the wrong one). */
-export async function setHandedOut(token: string, orderId: string, handedOut: boolean) {
+/**
+ * No code: the rep says whether they gave it to this person. "gave" counts until
+ * the buyer says otherwise. Can't touch one the buyer or we already settled.
+ */
+export async function markNoCode(token: string, orderId: string, say: "gave" | "didnt" | "undo") {
   const host = await findHostByToken(token);
   if (!host) return;
-  const { error } = await createAdminClient()
+  const db = createAdminClient();
+  const { data: order, error } = await db
     .from("orders")
-    .update({ handed_off_at: handedOut ? new Date().toISOString() : null })
+    .select("id, shipping, handed_off_at, buyer_response, flag, status")
     .eq("id", orderId)
     .eq("host_id", host.id)
-    .eq("shipping", "box");
+    .eq("shipping", "box")
+    .maybeSingle();
   if (error) throw error;
+  if (!order || order.status === "cancelled" || !["waiting", "rep_only", "rep_no"].includes(settle(order).state)) return;
+  const saved = await db
+    .from("orders")
+    .update({
+      handed_off_at: say === "gave" ? new Date().toISOString() : null,
+      flag: editFlags(order.flag, say === "gave" ? [NO_CODE] : say === "didnt" ? [NOT_GIVEN] : [], [NO_CODE, NOT_GIVEN]),
+    })
+    .eq("id", order.id)
+    .eq("host_id", host.id);
+  if (saved.error) throw saved.error;
   revalidatePath(`/h/${token}`);
 }

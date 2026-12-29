@@ -16,6 +16,7 @@ import {
   slugAfterCodeChange,
   uniqueClash,
 } from "@/lib/reps";
+import { COUNTED, editFlags } from "@/lib/settle";
 import { closeBoxOffer } from "@/lib/school-box";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -157,6 +158,17 @@ export async function markBoxShipped(boxId: string) {
     .update({ status: "shipped", shipped_at: new Date().toISOString() })
     .eq("id", boxId)
     .eq("status", "open");
+  if (error) throw error;
+  done();
+}
+
+/** We checked (tracking, or a photo) and it got there: it counts, whatever anyone said before. */
+export async function countDelivered(orderId: string) {
+  await requireAdmin();
+  const db = createAdminClient();
+  const cur = await db.from("orders").select("flag").eq("id", orderId).single();
+  if (cur.error) throw cur.error;
+  const { error } = await db.from("orders").update({ flag: editFlags(cur.data.flag, [COUNTED]) }).eq("id", orderId);
   if (error) throw error;
   done();
 }

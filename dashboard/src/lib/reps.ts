@@ -9,6 +9,7 @@ import { randomInt } from "node:crypto";
 import { makeHostCode } from "./admin-view";
 import { DISCOUNT_CODE, GAME_CODE, REP_FALLBACK_CODE } from "./attribution";
 import { HOST_CUT_CENTS, payoutWeekStart, type Shipping } from "./rules";
+import { settle } from "./settle";
 import type { Db } from "./supabase/admin";
 
 export const SITE = "https://www.splashycam.shop";
@@ -167,6 +168,8 @@ export interface RepOrder {
   status: string;
   attributed_by: string | null;
   handed_off_at: string | null;
+  buyer_response: string;
+  flag: string | null;
 }
 export interface RepPayout {
   host_id: string;
@@ -179,9 +182,9 @@ export interface RepRow extends RepHost {
   /** Orders with only their code (no link). */
   viaCodeOnly: number;
   units: number;
-  /** Earned so far. A school box unit counts once the rep hands it out, so a refunded box never owes anything. */
+  /** Earned so far: only units somebody said the buyer got (settle.ts). */
   owedCents: number;
-  /** School box units not handed out yet. */
+  /** Units nobody has confirmed yet. */
   pendingCents: number;
   paidCents: number;
   /** owed − paid: what "mark paid" pays. */
@@ -194,9 +197,8 @@ export function buildRepRows(hosts: RepHost[], orders: RepOrder[], payouts: RepP
     const mine = orders.filter((o) => o.host_id === h.id && o.status !== "cancelled");
     const units = mine.reduce((n, o) => n + o.units, 0);
     const cut = (list: RepOrder[]) => list.reduce((n, o) => n + o.units * HOST_CUT_CENTS[o.shipping], 0);
-    const waiting = (o: RepOrder) => o.shipping === "box" && !o.handed_off_at;
-    const owedCents = cut(mine.filter((o) => !waiting(o)));
-    const pendingCents = cut(mine.filter(waiting));
+    const owedCents = cut(mine.filter((o) => settle(o).owed));
+    const pendingCents = cut(mine.filter((o) => !settle(o).owed));
     const paidCents = payouts.filter((p) => p.host_id === h.id).reduce((n, p) => n + p.amount_cents, 0);
     return {
       ...h,
@@ -217,7 +219,7 @@ export async function loadRepRows(db: Db): Promise<RepRow[]> {
       .from("hosts")
       .select("id, discount_code, slug, slug_custom, instagram, shopify_discount_id, link_visits, school, boxes_enabled, ship_to")
       .order("created_at", { ascending: false }),
-    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at").not("host_id", "is", null),
+    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at, buyer_response, flag").not("host_id", "is", null),
     db.from("payouts").select("host_id, amount_cents"),
   ]);
   for (const r of [hosts, orders, payouts]) if (r.error) throw r.error;
@@ -233,7 +235,7 @@ export async function loadRepRows(db: Db): Promise<RepRow[]> {
  */
 export async function recordPayout(db: Db, hostId: string, now: Date): Promise<{ paidCents: number }> {
   const [orders, payouts] = await Promise.all([
-    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at").eq("host_id", hostId),
+    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at, buyer_response, flag").eq("host_id", hostId),
     db.from("payouts").select("id, host_id, amount_cents, week_start").eq("host_id", hostId),
   ]);
   if (orders.error) throw orders.error;

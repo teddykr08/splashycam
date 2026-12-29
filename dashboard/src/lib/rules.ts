@@ -10,7 +10,7 @@
  *   "Ship to me" $19.99/unit (free shipping). Quantity is the number of units;
  *   no pack discounts.
  * - Host cut: $5 per box unit, $2.50 per solo unit, only on orders with a host.
- *   It's owed only once the unit counts as delivered (see unitStatus).
+ *   It's owed only once someone says the buyer got it (settle.ts).
  * - Boxes: the owner turns one on per rep, the rep says yes with an address. The
  *   3rd mount fills it, which starts a 48h countdown for latecomers, then it
  *   ships. Never filled within 10 days: everyone's refunded (by hand in Shopify).
@@ -186,43 +186,6 @@ export function recordWrongCode(attempts: HandoffAttempts, now: Date): HandoffAt
 }
 
 export type BuyerResponse = "yes" | "no" | "none";
-export const DELIVERED_AFTER_DAYS = 7;
-
-export interface UnitFacts {
-  shipping: Shipping;
-  /** Host typed the buyer's pickup code (box orders). */
-  handedOffAt: Date | null;
-  buyerResponse: BuyerResponse;
-  /** Box orders: when the box reached the host (boxes.delivered_at). */
-  boxDeliveredAt: Date | null;
-  /** Solo orders: when it shipped to the buyer (orders.shipped_at). */
-  shippedAt: Date | null;
-}
-
-export type UnitFlag = "buyer_says_not_received" | "buyer_disputes_handoff";
-
-/**
- * Whether an order's units count as delivered, whether the host cut is owed,
- * and anything the owner should look at.
- * - The buyer saying "yes" counts as delivered right away.
- * - Box: delivered if the host typed the code, or 7 days after the box arrived
- *   without the buyer saying no.
- *   Buyer says no, no code typed → not delivered, not owed, flagged.
- *   Buyer says no, code typed → still owed, flagged for review.
- * - Solo (no handoff): delivered 7 days after it shipped unless the buyer says no.
- */
-export function unitStatus(u: UnitFacts, now: Date): { delivered: boolean; owed: boolean; flag: UnitFlag | null } {
-  const said = u.buyerResponse;
-  if (u.shipping === "box" && u.handedOffAt) {
-    return { delivered: true, owed: true, flag: said === "no" ? "buyer_disputes_handoff" : null };
-  }
-  if (said === "no") return { delivered: false, owed: false, flag: "buyer_says_not_received" };
-  if (said === "yes") return { delivered: true, owed: true, flag: null };
-
-  const arrived = u.shipping === "box" ? u.boxDeliveredAt : u.shippedAt;
-  const delivered = !!arrived && now.getTime() >= arrived.getTime() + DELIVERED_AFTER_DAYS * DAY_MS;
-  return { delivered, owed: delivered, flag: null };
-}
 
 // ---------------------------------------------------------------- payouts
 

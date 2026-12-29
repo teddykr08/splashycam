@@ -10,8 +10,6 @@ import {
   PICKUP_ALPHABET,
   payoutWeekStart,
   soloShipDate,
-  unitStatus,
-  type UnitFacts,
 } from "./rules";
 
 const d = (iso: string) => new Date(iso);
@@ -134,55 +132,6 @@ describe("wrong pickup-code tries", () => {
     const a = { count: 4, since: t(0) };
     const r = recordWrongCode(a, t(60));
     expect(r).toEqual({ count: 1, since: t(60), lock: false });
-  });
-});
-
-describe("delivery and payout eligibility", () => {
-  const now = d("2027-03-20T00:00:00Z");
-  const box = (over: Partial<UnitFacts>): UnitFacts => ({
-    shipping: "box",
-    handedOffAt: null,
-    buyerResponse: "none",
-    boxDeliveredAt: null,
-    shippedAt: null,
-    ...over,
-  });
-
-  it("host typed the code → delivered and owed", () => {
-    expect(unitStatus(box({ handedOffAt: d("2027-03-01T00:00:00Z") }), now)).toEqual({ delivered: true, owed: true, flag: null });
-  });
-
-  it("7 days after the box arrived with no complaint → delivered", () => {
-    expect(unitStatus(box({ boxDeliveredAt: d("2027-03-13T00:00:00Z") }), now).owed).toBe(true);
-    expect(unitStatus(box({ boxDeliveredAt: d("2027-03-14T00:00:00Z") }), now).owed).toBe(false);
-    expect(unitStatus(box({}), now).owed).toBe(false); // box hasn't arrived
-  });
-
-  it("buyer says no and no code typed → not owed, flagged", () => {
-    expect(unitStatus(box({ buyerResponse: "no", boxDeliveredAt: d("2027-01-01T00:00:00Z") }), now)).toEqual({
-      delivered: false,
-      owed: false,
-      flag: "buyer_says_not_received",
-    });
-  });
-
-  it("buyer says no but the code was typed → still owed, flagged for review", () => {
-    expect(unitStatus(box({ buyerResponse: "no", handedOffAt: d("2027-03-01T00:00:00Z") }), now)).toEqual({
-      delivered: true,
-      owed: true,
-      flag: "buyer_disputes_handoff",
-    });
-  });
-
-  it("buyer says yes → delivered right away (box or solo)", () => {
-    expect(unitStatus(box({ buyerResponse: "yes" }), now)).toEqual({ delivered: true, owed: true, flag: null });
-    expect(unitStatus(box({ shipping: "alone", buyerResponse: "yes" }), now).owed).toBe(true);
-  });
-
-  it("solo: 7 days after shipping unless the buyer says no", () => {
-    const solo = box({ shipping: "alone", shippedAt: d("2027-03-10T00:00:00Z") });
-    expect(unitStatus(solo, now).owed).toBe(true);
-    expect(unitStatus({ ...solo, buyerResponse: "no" }, now).flag).toBe("buyer_says_not_received");
   });
 });
 

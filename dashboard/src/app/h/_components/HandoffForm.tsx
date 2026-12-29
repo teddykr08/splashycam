@@ -18,7 +18,7 @@ export function HandoffForm({
   if (state.status === "done") {
     return (
       <p className="sc-handoff__done" role="status">
-        ✓ Handed off
+        ✓ they got it
       </p>
     );
   }
@@ -28,7 +28,7 @@ export function HandoffForm({
   return (
     <form action={formAction} className="sc-handoff">
       <label className="sc-label sc-label--small" htmlFor={id}>
-        Their pickup code
+        their code
       </label>
       <div className="sc-handoff__row">
         <input

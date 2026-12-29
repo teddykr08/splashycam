@@ -12,7 +12,7 @@
  *   HIDE_BOXES=true                   hides every School box (flags.ts)
  */
 import { UNIT_PRICE_CENTS, type Delivery } from "./rules";
-import { FOR_ATTRIBUTE, HOST_ATTRIBUTE } from "./variants";
+import { FOR_ATTRIBUTE, HOST_ATTRIBUTE, PAGE_ATTRIBUTE } from "./variants";
 
 export const MAX_QUANTITY = 10;
 /** Scarcity line in the buy flow. No unit count: the drop size can change. */
@@ -88,6 +88,7 @@ export function cartPermalink(
   hostCode: string | null,
   discountCode: string | null = null,
   forName: string | null = null,
+  buyerKey: string | null = null,
 ): string {
   const variant = config.variants[delivery];
   if (!variant) throw new Error(`No variant configured for ${delivery}`);
@@ -95,6 +96,7 @@ export function cartPermalink(
   if (discountCode && delivery === "alone") url.searchParams.set("discount", discountCode);
   if (hostCode) url.searchParams.set(`attributes[${HOST_ATTRIBUTE}]`, hostCode);
   if (forName && delivery === "box") url.searchParams.set(`attributes[${FOR_ATTRIBUTE}]`, forName);
+  if (buyerKey) url.searchParams.set(`attributes[${PAGE_ATTRIBUTE}]`, buyerKey);
   return url.toString();
 }
 

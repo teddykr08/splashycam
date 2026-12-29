@@ -1,10 +1,11 @@
 /**
- * What a buyer sees on their order page (/o/[orderId]/[sig]). Pure, tested in
+ * What a buyer sees on their order page (/o/[key]). Pure, tested in
  * buyer-view.test.ts.
  */
-import { boxState, soloShipDate, type BuyerResponse, type Shipping } from "./rules";
+import { boxState, shopDate, soloShipDate, type BuyerResponse, type Shipping } from "./rules";
 
 export interface BuyerOrderRow {
+  id: string;
   buyer_name: string;
   units: number;
   shipping: Shipping;
@@ -34,6 +35,7 @@ export type BuyerStage =
   | "solo_shipped";
 
 export interface BuyerView {
+  id: string;
   firstName: string;
   units: number;
   shipping: Shipping;
@@ -44,7 +46,6 @@ export interface BuyerView {
   /** Show the "got it?" yes/no buttons. */
   canConfirm: boolean;
   response: BuyerResponse;
-  hostFirstName: string | null;
 }
 
 const asResponse = (s: string): BuyerResponse => (s === "yes" || s === "no" ? s : "none");
@@ -53,18 +54,17 @@ const firstName = (name: string | null | undefined) => (name ?? "").trim().split
 export function buildBuyerView(
   order: BuyerOrderRow,
   box: BuyerBoxRow | null,
-  host: { name: string | null } | null,
+  now: Date,
 ): BuyerView {
   let stage: BuyerStage;
   let shipsBy: string | null = null;
 
   if (order.status === "cancelled") stage = "cancelled";
   else if (order.shipping === "alone") {
-    if (order.shipped_at) stage = "solo_shipped";
-    else {
-      stage = "solo_preparing";
-      shipsBy = soloShipDate(new Date(order.created_at));
-    }
+    // Nobody marks these shipped, so it goes by the date we said it would.
+    shipsBy = soloShipDate(new Date(order.created_at));
+    stage = order.shipped_at || shopDate(now) > shipsBy ? "solo_shipped" : "solo_preparing";
+    if (stage === "solo_shipped") shipsBy = null;
   } else if (order.handed_off_at) stage = "handed_off";
   else if (box?.delivered_at) stage = "at_host";
   else if (box && (box.status === "shipped" || box.shipped_at)) stage = "box_on_the_way";
@@ -72,19 +72,20 @@ export function buildBuyerView(
     stage = "box_filling";
     // Only a full box has a date: 48h after it filled.
     if (box?.filled_at) {
-      shipsBy = boxState({ openedAt: new Date(box.opened_at), filledAt: new Date(box.filled_at) }, new Date()).at.toISOString();
+      shipsBy = boxState({ openedAt: new Date(box.opened_at), filledAt: new Date(box.filled_at) }, now).at.toISOString();
     }
   }
 
   return {
+    id: order.id,
     firstName: firstName(order.buyer_name) ?? "there",
     units: order.units,
     shipping: order.shipping,
     stage,
-    pickupCode: order.shipping === "box" ? order.pickup_code : null,
+    // Not before it ships, so nobody can collect codes early. Gone once it's used.
+    pickupCode: order.shipping === "box" && (stage === "box_on_the_way" || stage === "at_host") && order.buyer_response !== "yes" ? order.pickup_code : null,
     shipsBy,
     canConfirm: stage === "at_host" || stage === "handed_off" || stage === "solo_shipped",
     response: asResponse(order.buyer_response),
-    hostFirstName: firstName(host?.name),
   };
 }

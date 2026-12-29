@@ -83,7 +83,7 @@ export async function loadHostDashboard(
   const [orders, boxes, payouts, reservations] = await Promise.all([
     db
       .from("orders")
-      .select("id, host_id, buyer_name, units, shipping, status, box_id, pickup_code, handed_off_at, handoff_locked_at, buyer_response, host_cut_cents, shipped_at, attributed_by, created_at")
+      .select("id, host_id, buyer_name, units, shipping, status, box_id, pickup_code, handed_off_at, handoff_locked_at, buyer_response, flag, host_cut_cents, shipped_at, attributed_by, created_at")
       .eq("host_id", host.id),
     db.from("boxes").select("id, status, opened_at, filled_at, delivered_at").eq("host_id", host.id),
     db.from("payouts").select("host_id, amount_cents, paid_at").eq("host_id", host.id),

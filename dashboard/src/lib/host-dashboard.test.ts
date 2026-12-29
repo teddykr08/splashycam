@@ -13,6 +13,7 @@ const order = (over: Partial<HostOrderRow>): HostOrderRow => ({
   handed_off_at: null,
   handoff_locked_at: null,
   buyer_response: "none",
+  flag: null,
   host_cut_cents: 300,
   shipped_at: null,
   created_at: "2027-03-18T00:00:00Z",
@@ -28,25 +29,26 @@ describe("host dashboard", () => {
         order({ id: "b" }), // pending
         order({ id: "c", buyer_response: "yes" }), // owed
         order({ id: "d", status: "cancelled" }), // ignored
-        order({ id: "e", shipping: "alone", box_id: null, pickup_code: null, host_cut_cents: 150, shipped_at: "2027-03-01T00:00:00Z" }), // owed
+        order({ id: "e", shipping: "alone", box_id: null, pickup_code: null, host_cut_cents: 150 }), // pending: nobody said
       ],
       [openBox],
       [{ amount_cents: 300, paid_at: "2027-03-15T00:00:00Z" }, { amount_cents: 999, paid_at: null }],
       now,
     );
-    expect(d.earnedCents).toBe(750);
-    expect(d.pendingCents).toBe(300);
+    expect(d.earnedCents).toBe(600);
+    expect(d.pendingCents).toBe(450);
     expect(d.paidCents).toBe(300);
     expect(d.orders.map((o) => o.id)).not.toContain("d");
   });
 
   it("orders waiting for a handoff come first", () => {
+    const here = { ...openBox, status: "shipped", delivered_at: "2027-03-19T00:00:00Z" };
     const d = buildHostDashboard(
       [
         order({ id: "done", handed_off_at: "2027-03-19T00:00:00Z", created_at: "2027-03-19T12:00:00Z" }),
         order({ id: "wait", created_at: "2027-03-18T00:00:00Z" }),
       ],
-      [openBox],
+      [here],
       [],
       now,
     );
@@ -69,7 +71,7 @@ describe("host dashboard", () => {
 
   it("a shipped box shows until everything in it is handed out", () => {
     const shipped = { ...openBox, status: "shipped", delivered_at: "2027-03-19T00:00:00Z" };
-    expect(buildHostDashboard([order({})], [shipped], [], now).incoming).toEqual([{ id: "b1", units: 1, arrived: true }]);
+    expect(buildHostDashboard([order({})], [shipped], [], now).incoming).toEqual([{ id: "b1", units: 1, arrived: true, left: 1 }]);
     expect(buildHostDashboard([order({ handed_off_at: "2027-03-19T01:00:00Z" })], [shipped], [], now).incoming).toEqual([]);
   });
 

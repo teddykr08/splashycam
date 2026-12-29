@@ -95,6 +95,7 @@ export async function recordOrder(db: Db, parsed: ParsedOrder): Promise<RecordRe
       // Recorded now, owed only once the units count as delivered (rules.unitStatus).
       host_cut_cents: hostCutCents(parsed.units, shipping, hostId !== null),
       pickup_code: pickupCode,
+      buyer_key: parsed.buyerKey,
       attributed_by: attribution.by,
       discount_code: hostDiscountCode ?? parsed.discountCodes[0] ?? null,
       flag,

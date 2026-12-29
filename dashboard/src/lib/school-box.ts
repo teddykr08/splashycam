@@ -3,7 +3,8 @@
  * accepts on their page with an address, and it runs on how full it is
  * (rules.boxState). Used by the buy page, the rep's page and /admin.
  */
-import { boxReady, boxState, boxTakesOrders, HOST_CUT_CENTS, type BoxState } from "./rules";
+import { boxReady, boxState, boxTakesOrders, HOST_CUT_CENTS, shopDate, type BoxState } from "./rules";
+import { settle, type Settled } from "./settle";
 import type { Db } from "./supabase/admin";
 
 export interface BoxProgress {
@@ -14,7 +15,7 @@ export interface BoxProgress {
   at: string | null;
 }
 
-const LIVE = "id, box_id, buyer_name, buyer_email, units, status, handed_off_at";
+const LIVE = "id, box_id, buyer_name, buyer_email, units, status, handed_off_at, shipping, buyer_response, flag";
 
 /** What buyers see for this rep: null unless their box is on, accepted and taking orders. */
 export async function loadBoxProgress(
@@ -76,14 +77,14 @@ export interface BoxView {
   stage: BoxState["stage"] | "shipped" | "hostout";
   at: string | null;
   address: string[];
-  orders: { id: string; name: string; email: string; units: number; handedOut: boolean }[];
+  orders: { id: string; name: string; email: string; units: number; state: Settled }[];
   units: number;
   cutCents: number;
   /** The rep said it arrived. */
   arrived: boolean;
 }
 
-/** /admin: open boxes, and shipped ones until everything in them is handed out. */
+/** /admin: open boxes, and shipped ones until everyone in them is marked. */
 export async function loadBoxes(db: Db, now = new Date()): Promise<BoxView[]> {
   const boxes = await db
     .from("boxes")
@@ -111,13 +112,13 @@ export async function loadBoxes(db: Db, now = new Date()): Promise<BoxView[]> {
         stage: b.status !== "open" ? "shipped" : !b.filled_at && host && !boxReady(host) ? "hostout" : state.stage,
         at: b.status === "open" ? state.at.toISOString() : null,
         address: addressLines(host?.ship_to),
-        orders: mine.map((o) => ({ id: o.id, name: o.buyer_name, email: o.buyer_email, units: o.units, handedOut: !!o.handed_off_at })),
+        orders: mine.map((o) => ({ id: o.id, name: o.buyer_name, email: o.buyer_email, units: o.units, state: settle(o).state })),
         units,
         cutCents: units * HOST_CUT_CENTS.box,
         arrived: !!b.delivered_at,
       };
     })
-    .filter((b) => b.orders.length > 0 && (b.stage !== "shipped" || b.orders.some((o) => !o.handedOut)));
+    .filter((b) => b.orders.length > 0 && (b.stage !== "shipped" || b.orders.some((o) => o.state === "waiting")));
 }
 
 const STRAY_FLAGS = ["box_host_no_boxes", "box_without_host", "boxes_not_live"];
@@ -153,4 +154,38 @@ export async function closeBoxOffer(db: Db, hostId: string): Promise<void> {
     .update(open.data?.filled_at ? { boxes_enabled: false } : { boxes_enabled: false, ship_to: null })
     .eq("id", hostId);
   if (error) throw error;
+}
+
+export interface OrderCheck {
+  id: string;
+  name: string;
+  email: string;
+  units: number;
+  rep: string | null;
+  shipping: "box" | "alone";
+  state: Settled;
+  /** YYYY-MM-DD, shop time. */
+  ordered: string;
+}
+
+/** Every order where a rep's pay or a refund is up to us: shipped ones nobody confirmed, and anything somebody says went wrong. */
+export async function loadOrderChecks(db: Db): Promise<OrderCheck[]> {
+  const [orders, hosts] = await Promise.all([
+    db.from("orders").select(`${LIVE}, host_id, created_at`).neq("status", "cancelled").order("created_at", { ascending: true }),
+    db.from("hosts").select("id, discount_code"),
+  ]);
+  if (orders.error) throw orders.error;
+  if (hosts.error) throw hosts.error;
+  return (orders.data ?? [])
+    .map((o) => ({
+      id: o.id,
+      name: o.buyer_name,
+      email: o.buyer_email,
+      units: o.units,
+      rep: hosts.data?.find((h) => h.id === o.host_id)?.discount_code ?? null,
+      shipping: o.shipping,
+      state: settle(o).state,
+      ordered: shopDate(new Date(o.created_at)),
+    }))
+    .filter((o) => ["buyer_no", "disputed", "rep_no", "rep_only"].includes(o.state) || (o.state === "waiting" && o.shipping === "alone" && !!o.rep));
 }

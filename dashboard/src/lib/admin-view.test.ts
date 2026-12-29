@@ -5,9 +5,6 @@ import {
   makeHostCode,
   reservationsBySchool,
   unmatchedSchools,
-  NO_SCHOOL,
-  ordersForAdmin,
-  owedByHost,
   type AdminBox,
   type AdminHost,
   type AdminOrder,
@@ -105,24 +102,6 @@ describe("ship queue", () => {
   });
 });
 
-describe("payouts owed", () => {
-  it("delivered, unpaid cuts per host", () => {
-    const owed = owedByHost(
-      [host({}), host({ id: "h2", name: "Nobody" })],
-      [box({})],
-      [
-        order({ id: "a", handed_off_at: "2027-03-18T00:00:00Z" }),
-        order({ id: "b", buyer_response: "yes", host_cut_cents: 600 }),
-        order({ id: "c" }), // not delivered
-        order({ id: "d", handed_off_at: "2027-03-18T00:00:00Z", payout_id: "p1" }), // already paid
-        order({ id: "e", handed_off_at: "2027-03-18T00:00:00Z", status: "cancelled" }),
-      ],
-      now,
-    );
-    expect(owed.map((o) => [o.host.id, o.cents, o.orderIds])).toEqual([["h1", 900, ["a", "b"]]]);
-  });
-});
-
 describe("inventory", () => {
   it("made vs sold vs left, cancelled not counted", () => {
     expect(inventory(100, [order({ units: 3 }), order({ units: 2, status: "cancelled" }), order({ units: 1 })])).toEqual({
@@ -130,30 +109,6 @@ describe("inventory", () => {
       sold: 4,
       left: 96,
     });
-  });
-});
-
-describe("orders list", () => {
-  const hosts = [host({}), host({ id: "h2", school: "Roosevelt" })];
-  const orders = [
-    order({ id: "plain", created_at: "2027-03-19T00:00:00Z" }),
-    order({ id: "flagged", flag: "unexpected_price", created_at: "2027-03-10T00:00:00Z" }),
-    order({ id: "said-no", buyer_response: "no", created_at: "2027-03-11T00:00:00Z" }),
-    order({ id: "locked", handoff_locked_at: "2027-03-12T00:00:00Z", created_at: "2027-03-12T00:00:00Z" }),
-    order({ id: "rose", host_id: "h2", created_at: "2027-03-18T00:00:00Z" }),
-    order({ id: "nohost", host_id: null, box_id: null, shipping: "alone", created_at: "2027-03-17T00:00:00Z" }),
-  ];
-
-  it("flagged first (stored + live flags), then newest", () => {
-    const list = ordersForAdmin(hosts, [box({})], orders, now);
-    expect(list.map((v) => v.order.id)).toEqual(["locked", "said-no", "flagged", "plain", "rose", "nohost"]);
-    expect(list.find((v) => v.order.id === "said-no")?.flags).toEqual(["buyer_says_not_received"]);
-    expect(list.find((v) => v.order.id === "locked")?.flags).toEqual(["handoff_locked"]);
-  });
-
-  it("filters by school, including orders with no school", () => {
-    expect(ordersForAdmin(hosts, [], orders, now, "Roosevelt").map((v) => v.order.id)).toEqual(["rose"]);
-    expect(ordersForAdmin(hosts, [], orders, now, NO_SCHOOL).map((v) => v.order.id)).toEqual(["nohost"]);
   });
 });
 

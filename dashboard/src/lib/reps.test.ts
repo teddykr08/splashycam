@@ -116,6 +116,7 @@ describe("rep table: attribution 3 ways, owed, mark paid", () => {
   });
   const db = () => fakeDb(tables);
   const record = (o: ShopifyOrder) => recordOrder(db(), parseOrder(o)!);
+  const everyoneGotIt = () => tables.orders.forEach((o) => (o.buyer_response = "yes"));
 
   it("link only, code only, both: each one sale for Ava, never twice", async () => {
     await record(order(1, { link: "ONT-7KX", quantity: 2 })); // link
@@ -130,6 +131,8 @@ describe("rep table: attribution 3 ways, owed, mark paid", () => {
       ["h1", "both"],
       [null, null],
     ]);
+    expect((await loadRepRows(db()))[0]).toMatchObject({ owedCents: 0, pendingCents: 1500, dueCents: 0 }); // nobody said they got it
+    everyoneGotIt();
     const [ava, ben] = await loadRepRows(db());
     expect(ava).toMatchObject({ link_visits: 7, viaLink: 2, viaCodeOnly: 1, units: 6, owedCents: 1500, paidCents: 0, dueCents: 1500 });
     expect(ben).toMatchObject({ viaLink: 0, viaCodeOnly: 0, units: 0, owedCents: 0, dueCents: 0 });
@@ -137,15 +140,18 @@ describe("rep table: attribution 3 ways, owed, mark paid", () => {
 
   it("mark paid records what's owed; again later pays only the new units", async () => {
     await record(order(1, { link: "ONT-7KX", quantity: 2 }));
+    everyoneGotIt();
     const monday = new Date("2027-01-04T20:00:00Z");
     expect(await recordPayout(db(), "h1", monday)).toEqual({ paidCents: 500 });
     expect(await recordPayout(db(), "h1", monday)).toEqual({ paidCents: 0 }); // nothing due: no row
     expect(tables.payouts).toHaveLength(1);
 
     await record(order(2, { codes: ["ONTARIO"] }));
+    everyoneGotIt();
     await recordPayout(db(), "h1", new Date("2027-01-06T20:00:00Z")); // same week: adds to that row
     expect(tables.payouts).toMatchObject([{ host_id: "h1", week_start: "2027-01-04", amount_cents: 750 }]);
     await record(order(5, { link: "ONT-7KX" }));
+    everyoneGotIt();
     await recordPayout(db(), "h1", new Date("2027-01-12T20:00:00Z")); // next week: new row
     expect(tables.payouts.map((p) => p.amount_cents)).toEqual([750, 250]);
 
@@ -157,10 +163,10 @@ describe("rep table: attribution 3 ways, owed, mark paid", () => {
     const rows = buildRepRows(
       [{ ...ONT } as unknown as RepHost],
       [
-        { host_id: "h1", units: 2, shipping: "alone", status: "charged", attributed_by: "link", handed_off_at: null },
-        { host_id: "h1", units: 5, shipping: "box", status: "cancelled", attributed_by: "code", handed_off_at: null },
-        { host_id: "h1", units: 1, shipping: "box", status: "charged", attributed_by: "link", handed_off_at: null },
-        { host_id: "h1", units: 2, shipping: "box", status: "charged", attributed_by: "link", handed_off_at: "2027-01-10T00:00:00Z" },
+        { host_id: "h1", units: 2, shipping: "alone", status: "charged", attributed_by: "link", handed_off_at: null, buyer_response: "yes", flag: null },
+        { host_id: "h1", units: 5, shipping: "box", status: "cancelled", attributed_by: "code", handed_off_at: null, buyer_response: "none", flag: null },
+        { host_id: "h1", units: 1, shipping: "box", status: "charged", attributed_by: "link", handed_off_at: null, buyer_response: "none", flag: null },
+        { host_id: "h1", units: 2, shipping: "box", status: "charged", attributed_by: "link", handed_off_at: "2027-01-10T00:00:00Z", buyer_response: "none", flag: null },
       ],
       [],
     );

@@ -7,6 +7,9 @@ import type { Delivery } from "./rules";
 
 export const DELIVERY_OPTION = "Delivery";
 /** Cart attribute carrying the host code (order.note_attributes in the webhook). */
+/** Cart attribute with the key of the buyer's order page (buyer-link.ts). Shopify's emails read it as attributes.page. */
+export const PAGE_ATTRIBUTE = "page";
+
 /** Cart attribute with the name a school box buyer typed: who the host hands it to. */
 export const FOR_ATTRIBUTE = "for";
 

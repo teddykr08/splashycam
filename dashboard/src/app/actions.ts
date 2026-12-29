@@ -22,6 +22,7 @@ import { createRep } from "@/lib/reps";
 import { loadBoxProgress } from "@/lib/school-box";
 import type { Delivery } from "@/lib/rules";
 import { cartPermalink, deliveryOptions, MAX_QUANTITY, parseQuantity, readStoreConfig } from "@/lib/store";
+import { newBuyerKey } from "@/lib/buyer-link";
 import { parseForName } from "@/lib/shopify";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -138,5 +139,5 @@ export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise
 
   const repCode = hostCodesLive() && host?.discount_code ? (host.shopify_discount_id ? host.discount_code : REP_FALLBACK_CODE) : null;
   const discountCode = repCode ?? (fd.get("game") === "1" ? GAME_CODE : null);
-  redirect(cartPermalink(config, delivery, quantity, host?.code ?? null, discountCode, forName));
+  redirect(cartPermalink(config, delivery, quantity, host?.code ?? null, discountCode, forName, newBuyerKey()));
 }

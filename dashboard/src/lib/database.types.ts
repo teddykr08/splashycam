@@ -294,6 +294,7 @@ export type Database = {
           host_id: string | null;
           id: string;
           paid_cents: number | null;
+          buyer_key: string | null;
           refunded_cents: number;
           ship_to: Json | null;
           shipping: Database["public"]["Enums"]["shipping"];
@@ -323,6 +324,7 @@ export type Database = {
           host_id?: string | null;
           id?: string;
           paid_cents?: number | null;
+          buyer_key?: string | null;
           refunded_cents?: number;
           ship_to?: Json | null;
           shipping: Database["public"]["Enums"]["shipping"];
@@ -352,6 +354,7 @@ export type Database = {
           host_id?: string | null;
           id?: string;
           paid_cents?: number | null;
+          buyer_key?: string | null;
           refunded_cents?: number;
           ship_to?: Json | null;
           shipping?: Database["public"]["Enums"]["shipping"];

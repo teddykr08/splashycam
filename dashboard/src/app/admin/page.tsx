@@ -5,12 +5,12 @@ import { Suspense } from "react";
 import { AddRepForm } from "./AddRepForm";
 import { BoxForm } from "./BoxForm";
 import { DeleteRep } from "./DeleteRep";
-import { codeIsInShopify, logout, markBoxShipped, markPaid, setCode, setInstagram, setSlug } from "./actions";
+import { codeIsInShopify, countDelivered, logout, markBoxShipped, markPaid, setCode, setInstagram, setSlug } from "./actions";
 import { isAdmin } from "@/lib/admin-auth";
 import { hostCodesLive } from "@/lib/flags";
 import { loadRepRows, repLink, type RepRow } from "@/lib/reps";
 import { BOX_MIN_UNITS, boxReady, SHOP_TIME_ZONE } from "@/lib/rules";
-import { loadBoxes, loadStrayBoxOrders, type BoxView, type StrayOrder } from "@/lib/school-box";
+import { loadBoxes, loadOrderChecks, loadStrayBoxOrders, type BoxView, type OrderCheck, type StrayOrder } from "@/lib/school-box";
 import { priceText } from "@/lib/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -34,10 +34,11 @@ async function Admin() {
   if (!(await isAdmin())) redirect("/admin/login");
   await connection(); // always fresh
   const db = createAdminClient();
-  const [rows, boxes, strays, applications, reservations, waitlist] = await Promise.all([
+  const [rows, boxes, strays, checks, applications, reservations, waitlist] = await Promise.all([
     loadRepRows(db),
     loadBoxes(db),
     loadStrayBoxOrders(db),
+    loadOrderChecks(db),
     db
       .from("host_applications")
       .select("id, name, instagram, email, school, player_count, game_starts_on, game_ends_on, created_at")
@@ -64,6 +65,7 @@ async function Admin() {
       <AddRepForm />
       <RepTable rows={rows} codesLive={hostCodesLive()} />
       <Boxes boxes={boxes} strays={strays} />
+      <Checks checks={checks} />
 
       <section className="sc-admin__section">
         <h2>Rep applications ({applications.data?.length ?? 0})</h2>
@@ -152,6 +154,44 @@ const STAGE: Record<BoxView["stage"], (b: BoxView) => string> = {
   shipped: (b) => (b.arrived ? "arrived · they're handing them out" : "shipped · waiting for them to say it's here"),
 };
 
+const SAID: Record<BoxView["orders"][number]["state"], string> = {
+  code: "✓ gave their code",
+  buyer_yes: "✓ said they got it",
+  us: "✓ you counted it",
+  rep_only: "rep says they gave it, no code",
+  rep_no: "rep says they didn't get it",
+  buyer_no: "BUYER SAYS THEY NEVER GOT IT",
+  disputed: "buyer says no, but their code was typed (rep still gets paid)",
+  waiting: "",
+};
+
+/** Orders where the rep's pay or a refund is up to us. */
+function Checks({ checks }: { checks: OrderCheck[] }) {
+  return (
+    <section className="sc-admin__section">
+      <h2>Did they get it? ({checks.length})</h2>
+      <p className="sc-admin__line">
+        a rep isn&apos;t owed until someone says the buyer got it. for ones we mailed, check the tracking, then press &quot;it got there&quot;. never arrived? {CANCEL}, or send another.
+      </p>
+      <ul>
+        {checks.map((o) => (
+          <li key={o.id}>
+            {o.name} × {o.units} · {o.email} · {o.shipping === "box" ? "school box" : "mailed"} · {o.rep ?? "no rep"} · ordered {o.ordered}
+            {SAID[o.state] && ` · ${SAID[o.state]}`}{" "}
+            {o.state !== "disputed" && (
+              <form action={countDelivered.bind(null, o.id)} style={{ display: "inline" }}>
+                <button className="sc-admin__link" type="submit">
+                  it got there
+                </button>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** School boxes that need something: who's in, where it goes, and what to do next. */
 function Boxes({ boxes, strays }: { boxes: BoxView[]; strays: StrayOrder[] }) {
   return (
@@ -180,13 +220,13 @@ function Boxes({ boxes, strays }: { boxes: BoxView[]; strays: StrayOrder[] }) {
           <p className="sc-admin__line">
             <strong>{STAGE[b.stage](b)}</strong>
           </p>
-          <p className="sc-admin__line">rep earns {priceText(b.cutCents)}, owed as they hand them out</p>
+          <p className="sc-admin__line">rep earns {priceText(b.cutCents)}, owed as people confirm</p>
           <p className="sc-admin__line">ship to: {b.address.join(", ")}</p>
           <ul>
             {b.orders.map((o) => (
               <li key={o.id}>
                 {o.name} × {o.units} · {o.email}
-                {o.handedOut && " · ✓ handed out"}
+                {SAID[o.state] && ` · ${SAID[o.state]}`}
               </li>
             ))}
           </ul>

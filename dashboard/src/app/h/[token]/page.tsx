@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { acceptBox, boxArrived, declineBox, setHandedOut } from "../actions";
+import { acceptBox, boxArrived, confirmHandoff, declineBox, markNoCode } from "../actions";
 import { BoxAccept } from "../_components/BoxAccept";
+import { HandoffForm } from "../_components/HandoffForm";
 import { CopyLink } from "../_components/CopyLink";
 import { INSTAGRAM, Logo } from "../../_components/Site";
 import { dollars } from "@/lib/host-dashboard";
 import { boxesLive, hostCodesLive } from "@/lib/flags";
+import type { HostOrderView } from "@/lib/host-dashboard";
 import { loadHostDashboard } from "@/lib/host-data";
 import { repLink } from "@/lib/reps";
 import { addressLines } from "@/lib/school-box";
@@ -117,7 +119,7 @@ async function Dashboard({
       </section>
       <p className="sc-hint sc-hostdash__pending">
         {HOST_CUT_PERCENT}% of every unit sold through your link or code
-        {taking && `, ${dollars(HOST_CUT_CENTS.box)} on every school box one`}.{money.pendingCents > 0 && ` ${dollars(money.pendingCents)} more once you hand out your box.`} Cancelled orders don&apos;t count.
+        {taking && `, ${dollars(HOST_CUT_CENTS.box)} on every school box one`}.{money.pendingCents > 0 && ` ${dollars(money.pendingCents)} more once we know people got theirs.`} Cancelled orders don&apos;t count.
       </p>
 
       {invited && (
@@ -128,7 +130,7 @@ async function Dashboard({
           <ol className="sc-text sc-boxsteps">
             <li>your players pay {dollars(UNIT_PRICE_CENTS.box)} instead of {dollars(UNIT_PRICE_CENTS.alone)}, and you earn {dollars(HOST_CUT_CENTS.box)} each.</li>
             <li>once {BOX_MIN_UNITS} are in, the last people get 2 days to join. then we ship them all to you, free.</li>
-            <li>you hand them out and check off each name here. each one you check off adds {dollars(HOST_CUT_CENTS.box)} to what you&apos;re owed.</li>
+            <li>you hand them out. each person reads you a code from their order email, you type it here, and {dollars(HOST_CUT_CENTS.box)} gets added to what you&apos;re owed.</li>
           </ol>
           <BoxAccept action={acceptBox.bind(null, token)} />
           <form action={declineBox.bind(null, token)}>
@@ -162,7 +164,7 @@ async function Dashboard({
       {dashboard.incoming.map((b) => (
         <section key={b.id} className="sc-card sc-hostdash__card">
           <h2 className="sc-hostdash__h">{b.arrived ? "hand them out" : "your box is on the way"}</h2>
-          <p className="sc-text">{b.arrived ? "check off each name below when you give it to them." : `${b.units} inside. tap this when it shows up.`}</p>
+          <p className="sc-text">{b.arrived ? `mark everyone below, even if they didn't get theirs. ${b.left} left.` : `${b.units} inside. tap this when it shows up.`}</p>
           {!b.arrived && (
             <form action={boxArrived.bind(null, token, b.id)}>
               <button className="sc-btn sc-btn--wide" type="submit">
@@ -199,22 +201,78 @@ async function Dashboard({
                     {o.shipping === "box" ? "school box" : "ship to me"}
                   </span>
                 </div>
-                {o.shipping === "alone" ? (
-                  <p className="sc-hint">Ships straight to them.</p>
-                ) : o.boxArrived ? (
-                  <form action={setHandedOut.bind(null, token, o.id, !o.handedOff)}>
-                    <button className={o.handedOff ? "sc-admin__link" : "sc-btn sc-btn--wide"} type="submit">
-                      {o.handedOff ? "✓ gave it to them (undo)" : "Gave it to them"}
-                    </button>
-                  </form>
-                ) : (
-                  <p className="sc-hint">Comes in your school box.</p>
-                )}
+                <OrderState o={o} token={token} />
               </li>
             ))}
           </ul>
         )}
       </section>
+    </>
+  );
+}
+
+/** What we know about one order, and what the rep can do about it. */
+function OrderState({ o, token }: { o: HostOrderView; token: string }) {
+  const undo = (
+    <form action={markNoCode.bind(null, token, o.id, "undo")}>
+      <button className="sc-admin__link" type="submit">
+        undo
+      </button>
+    </form>
+  );
+  switch (o.state) {
+    case "code":
+    case "buyer_yes":
+    case "us":
+    case "disputed":
+      return <p className="sc-hint">✓ they got it.</p>;
+    case "buyer_no":
+      return (
+        <>
+          <p className="sc-hint">they say something&apos;s wrong, so it doesn&apos;t count right now. their code fixes it, or DM @{INSTAGRAM}.</p>
+          {o.shipping === "box" && !o.handedOff && !o.locked && <HandoffForm orderId={o.id} action={confirmHandoff.bind(null, token, o.id)} />}
+        </>
+      );
+    case "rep_only":
+      return (
+        <>
+          <p className="sc-hint">✓ you said you gave it to them, no code.</p>
+          {undo}
+        </>
+      );
+    case "rep_no":
+      return (
+        <>
+          <p className="sc-hint">you said they didn&apos;t get it. we&apos;ll sort it out with them.</p>
+          {undo}
+        </>
+      );
+  }
+  if (o.shipping === "alone") return <p className="sc-hint">ships straight to them. it counts once we know it got there.</p>;
+  if (!o.boxArrived) return <p className="sc-hint">comes in your school box.</p>;
+  return (
+    <>
+      {o.locked ? (
+        <p className="sc-hint">too many wrong codes, so codes are off for this one.</p>
+      ) : (
+        <HandoffForm orderId={o.id} action={confirmHandoff.bind(null, token, o.id)} />
+      )}
+      <details className="sc-qa__item">
+        <summary>no code?</summary>
+        <p>
+          it&apos;s in their order email. if they can&apos;t find it, take a photo of the mount in their hand, no faces. just keep it on your phone in case they say they never got it.
+        </p>
+        <form action={markNoCode.bind(null, token, o.id, "gave")}>
+          <button className="sc-btn sc-btn--wide" type="submit">
+            i gave it to them
+          </button>
+        </form>
+        <form action={markNoCode.bind(null, token, o.id, "didnt")}>
+          <button className="sc-admin__link" type="submit">
+            they didn&apos;t get one
+          </button>
+        </form>
+      </details>
     </>
   );
 }

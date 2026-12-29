@@ -12,7 +12,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Delivery } from "./rules";
 import { normalizeDiscountCodes } from "./attribution";
-import { FOR_ATTRIBUTE, HOST_ATTRIBUTE, HOST_CODE, VARIANT_TITLES } from "./variants";
+import { parseBuyerKey } from "./buyer-link";
+import { FOR_ATTRIBUTE, HOST_ATTRIBUTE, HOST_CODE, PAGE_ATTRIBUTE, VARIANT_TITLES } from "./variants";
 
 export { HOST_ATTRIBUTE };
 const DELIVERY_VALUES: Record<string, Delivery> = Object.fromEntries(
@@ -85,6 +86,8 @@ export interface ParsedOrder {
   buyerName: string;
   buyerEmail: string;
   shipTo: ShopifyAddress | null;
+  /** The key of their order page. */
+  buyerKey: string | null;
   /** Problems worth the owner's attention, e.g. "check_items", "old_variant". */
   flags: string[];
 }
@@ -152,6 +155,7 @@ export function parseOrder(order: ShopifyOrder): ParsedOrder | null {
     buyerName: name,
     buyerEmail: order.email || order.contact_email || order.customer?.email || "",
     shipTo: ship,
+    buyerKey: parseBuyerKey(findValue(order.note_attributes, PAGE_ATTRIBUTE)),
     flags,
   };
 }

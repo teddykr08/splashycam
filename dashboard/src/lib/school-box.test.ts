@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cancelOrder, recordOrder } from "./orders";
 import { buildRepRows, type RepHost, type RepOrder } from "./reps";
-import { closeBoxOffer, loadBoxes, loadBoxProgress, loadStrayBoxOrders, parseShipTo } from "./school-box";
+import { closeBoxOffer, loadBoxes, loadBoxProgress, loadOrderChecks, loadStrayBoxOrders, parseShipTo } from "./school-box";
 import { parseOrder, type ShopifyOrder } from "./shopify";
 import { fakeDb, type Row } from "./testing/fake-db";
 
@@ -97,6 +97,23 @@ describe("a school box, start to finish", () => {
     await closeBoxOffer(db, "h1");
     expect(host.ship_to).toEqual(ADDRESS);
     expect((await loadBoxes(db, later(49)))[0].stage).toBe("closed");
+  });
+
+  it("a shipped box stays up until everyone's marked; problems land on our list", async () => {
+    const { tables, db, host, buy } = setup();
+    host.ship_to = ADDRESS;
+    for (const id of [1, 2, 3]) await buy(id, 1);
+    Object.assign(tables.boxes[0], { status: "shipped", delivered_at: "2027-01-10T00:00:00Z" });
+    for (const o of tables.orders) Object.assign(o, { buyer_response: "none", created_at: "2027-01-01T20:00:00Z" });
+    const [a, b, c] = tables.orders;
+    a.handed_off_at = "2027-01-10T01:00:00Z"; // code
+    Object.assign(b, { handed_off_at: "2027-01-10T01:00:00Z", flag: "no_code" }); // rep's word
+    expect((await loadBoxes(db))[0].orders.map((o) => o.state)).toEqual(["code", "rep_only", "waiting"]);
+    b.buyer_response = "no";
+    c.flag = "not_given";
+    expect(await loadBoxes(db)).toEqual([]);
+    expect((await loadOrderChecks(db)).map((o) => o.state)).toEqual(["buyer_no", "rep_no"]);
+    expect(buildRepRows([{ id: "h1" } as RepHost], tables.orders as unknown as RepOrder[], [])[0]).toMatchObject({ owedCents: 500, pendingCents: 1000 });
   });
 
   it("dropping back under 3 stops the countdown", async () => {

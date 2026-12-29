@@ -1,32 +1,18 @@
-/**
- * Server-only data access for the buyer order page (/o/[orderId]/[sig]).
- * Callers must verify the link signature (verifyBuyerLink) first.
- */
+/** Server-only data access for the buyer order page (/o/[key]). */
 import { buildBuyerView, type BuyerView } from "./buyer-view";
 import { createAdminClient } from "./supabase/admin";
 
-/**
- * The buyer's order by Shopify order id. null = we haven't recorded it yet
- * (the webhook can lag a moment behind the confirmation email).
- */
-export async function loadBuyerView(shopifyOrderId: string): Promise<BuyerView | null> {
+/** Every order made with this key: normally one, more if they paid twice from the same checkout link. */
+export async function loadBuyerViews(key: string, now = new Date()): Promise<BuyerView[]> {
   const db = createAdminClient();
-  const { data: order, error } = await db
+  const orders = await db
     .from("orders")
-    .select("buyer_name, units, shipping, status, pickup_code, handed_off_at, buyer_response, shipped_at, created_at, box_id, host_id")
-    .eq("shopify_order_id", shopifyOrderId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!order) return null;
-
-  const [box, host] = await Promise.all([
-    order.box_id
-      ? db.from("boxes").select("status, opened_at, filled_at, shipped_at, delivered_at").eq("id", order.box_id).maybeSingle()
-      : null,
-    order.host_id ? db.from("hosts").select("name").eq("id", order.host_id).maybeSingle() : null,
-  ]);
-  if (box?.error) throw box.error;
-  if (host?.error) throw host.error;
-
-  return buildBuyerView(order, box?.data ?? null, host?.data ?? null);
+    .select("id, buyer_name, units, shipping, status, pickup_code, handed_off_at, buyer_response, shipped_at, created_at, box_id")
+    .eq("buyer_key", key)
+    .order("created_at", { ascending: false });
+  if (orders.error) throw orders.error;
+  const boxIds = (orders.data ?? []).map((o) => o.box_id).filter((id): id is string => !!id);
+  const boxes = boxIds.length ? await db.from("boxes").select("id, status, opened_at, filled_at, shipped_at, delivered_at").in("id", boxIds) : null;
+  if (boxes?.error) throw boxes.error;
+  return (orders.data ?? []).map((o) => buildBuyerView(o, boxes?.data?.find((b) => b.id === o.box_id) ?? null, now));
 }

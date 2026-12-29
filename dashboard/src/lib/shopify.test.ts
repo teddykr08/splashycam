@@ -48,7 +48,7 @@ describe("parseOrder", () => {
     id: 5550001,
     email: "sam@example.com",
     current_subtotal_price: "18.90",
-    note_attributes: [{ name: "host", value: "lincoln-hs" }],
+    note_attributes: [{ name: "host", value: "lincoln-hs" }, { name: "page", value: "0123456789abcdef0123456789abcdef" }],
     shipping_address: { name: "Sam Lee", address1: "1 Main St", city: "Austin", province_code: "TX", zip: "78701" },
     line_items: [{ variant_title: "School box", quantity: 1, properties: [] }],
   };
@@ -65,6 +65,7 @@ describe("parseOrder", () => {
       buyerName: "Sam Lee",
       buyerEmail: "sam@example.com",
       shipTo: base.shipping_address,
+      buyerKey: "0123456789abcdef0123456789abcdef",
       flags: [],
     });
   });

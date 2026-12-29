@@ -3,7 +3,7 @@
  * database), tested in admin-view.test.ts.
  */
 import { schoolKey } from "./launch";
-import { boxState, PICKUP_ALPHABET, soloShipDate, unitStatus, type BuyerResponse, type Shipping } from "./rules";
+import { boxState, PICKUP_ALPHABET, soloShipDate, type Shipping } from "./rules";
 
 export interface AdminHost {
   id: string;
@@ -59,7 +59,6 @@ export interface AdminOrder {
 }
 
 const asDate = (s: string | null | undefined) => (s ? new Date(s) : null);
-const asResponse = (s: string): BuyerResponse => (s === "yes" || s === "no" ? s : "none");
 const live = (o: AdminOrder) => o.status !== "cancelled";
 
 // ---------------------------------------------------------------- ship queue
@@ -111,100 +110,11 @@ export function buildShipQueue(hosts: AdminHost[], boxes: AdminBox[], orders: Ad
   return { readyBoxes, fillingBoxes, inTransit, soloWaiting };
 }
 
-// ---------------------------------------------------------------- payouts
-
-export interface HostOwed {
-  host: AdminHost;
-  cents: number;
-  orderIds: string[];
-}
-
-/** Host cut on delivered units not yet covered by a payout, per host (hosts owed nothing left out). */
-export function owedByHost(hosts: AdminHost[], boxes: AdminBox[], orders: AdminOrder[], now: Date): HostOwed[] {
-  const boxById = new Map(boxes.map((b) => [b.id, b]));
-  const result: HostOwed[] = [];
-  for (const host of hosts) {
-    let cents = 0;
-    const orderIds: string[] = [];
-    for (const o of orders) {
-      if (o.host_id !== host.id || !live(o) || o.payout_id || !o.host_cut_cents) continue;
-      const { owed } = unitStatus(
-        {
-          shipping: o.shipping,
-          handedOffAt: asDate(o.handed_off_at),
-          buyerResponse: asResponse(o.buyer_response),
-          boxDeliveredAt: asDate(o.box_id ? boxById.get(o.box_id)?.delivered_at : null),
-          shippedAt: asDate(o.shipped_at),
-        },
-        now,
-      );
-      if (owed) {
-        cents += o.host_cut_cents;
-        orderIds.push(o.id);
-      }
-    }
-    if (cents > 0) result.push({ host, cents, orderIds });
-  }
-  return result.sort((a, b) => b.cents - a.cents);
-}
-
 // ---------------------------------------------------------------- inventory
 
 export function inventory(unitsMade: number, orders: AdminOrder[]) {
   const sold = orders.filter(live).reduce((n, o) => n + o.units, 0);
   return { made: unitsMade, sold, left: unitsMade - sold };
-}
-
-// ---------------------------------------------------------------- orders
-
-export interface AdminOrderView {
-  order: AdminOrder;
-  school: string | null;
-  hostName: string | null;
-  /** Stored flags plus live ones (buyer said no, locked handoff). */
-  flags: string[];
-}
-
-export const NO_SCHOOL = "(no school)";
-
-/** All orders with their school, flagged ones first, then newest first. Optional school filter. */
-export function ordersForAdmin(
-  hosts: AdminHost[],
-  boxes: AdminBox[],
-  orders: AdminOrder[],
-  now: Date,
-  school?: string | null,
-): AdminOrderView[] {
-  const hostById = new Map(hosts.map((h) => [h.id, h]));
-  const boxById = new Map(boxes.map((b) => [b.id, b]));
-  const views = orders.map((order) => {
-    const host = order.host_id ? hostById.get(order.host_id) : undefined;
-    const flags = (order.flag ?? "").split(",").filter(Boolean);
-    if (live(order)) {
-      const { flag } = unitStatus(
-        {
-          shipping: order.shipping,
-          handedOffAt: asDate(order.handed_off_at),
-          buyerResponse: asResponse(order.buyer_response),
-          boxDeliveredAt: asDate(order.box_id ? boxById.get(order.box_id)?.delivered_at : null),
-          shippedAt: asDate(order.shipped_at),
-        },
-        now,
-      );
-      if (flag && !flags.includes(flag)) flags.push(flag);
-      if (order.handoff_locked_at && !order.handed_off_at && !flags.includes("handoff_locked")) flags.push("handoff_locked");
-    }
-    return { order, school: host?.school ?? null, hostName: host?.name ?? null, flags };
-  });
-
-  return views
-    .filter((v) => !school || (school === NO_SCHOOL ? !v.school : v.school === school))
-    .sort((a, b) => Number(b.flags.length > 0) - Number(a.flags.length > 0) || b.order.created_at.localeCompare(a.order.created_at));
-}
-
-/** Schools that appear on hosts or orders, for the filter. */
-export function schoolOptions(hosts: AdminHost[]): string[] {
-  return [...new Set(hosts.map((h) => h.school).filter((s): s is string => !!s))].sort((a, b) => a.localeCompare(b));
 }
 
 // ---------------------------------------------------------------- hosts

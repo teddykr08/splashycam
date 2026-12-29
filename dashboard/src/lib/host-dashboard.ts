@@ -2,7 +2,8 @@
  * What a host sees on their private dashboard (/h/[token]), computed from their
  * own rows. Pure (no database), tested in host-dashboard.test.ts.
  */
-import { boxState, unitStatus, type BoxState, type BuyerResponse, type Shipping } from "./rules";
+import { boxState, type BoxState, type Shipping } from "./rules";
+import { settle, type Settled } from "./settle";
 
 export interface HostOrderRow {
   id: string;
@@ -15,6 +16,7 @@ export interface HostOrderRow {
   handed_off_at: string | null;
   handoff_locked_at: string | null;
   buyer_response: string;
+  flag: string | null;
   host_cut_cents: number | null;
   shipped_at: string | null;
   created_at: string;
@@ -38,7 +40,7 @@ export interface HostOrderView {
   buyerName: string;
   units: number;
   shipping: Shipping;
-  /** Box orders still waiting for the host to type the buyer's code. */
+  /** In a box that arrived, and nobody has said yet whether they got it. */
   needsHandoff: boolean;
   /** Too many wrong codes: locked until the owner clears it. */
   locked: boolean;
@@ -46,6 +48,7 @@ export interface HostOrderView {
   /** Their box got to the rep, so they can hand it out. */
   boxArrived: boolean;
   owed: boolean;
+  state: Settled;
   createdAt: string;
 }
 
@@ -57,13 +60,12 @@ export interface HostDashboard {
   pendingCents: number;
   /** The box collecting orders now, if it has any. */
   openBox: null | { units: number; stage: BoxState["stage"]; at: string };
-  /** Shipped boxes with something left to hand out, newest first. */
-  incoming: { id: string; units: number; arrived: boolean }[];
+  /** Shipped boxes with someone not marked yet, newest first. */
+  incoming: { id: string; units: number; arrived: boolean; left: number }[];
   orders: HostOrderView[];
 }
 
 const asDate = (s: string | null) => (s ? new Date(s) : null);
-const asResponse = (s: string): BuyerResponse => (s === "yes" || s === "no" ? s : "none");
 
 export function buildHostDashboard(
   orders: HostOrderRow[],
@@ -78,16 +80,7 @@ export function buildHostDashboard(
   let pendingCents = 0;
   const views: HostOrderView[] = live.map((o) => {
     const box = o.box_id ? boxById.get(o.box_id) : undefined;
-    const { owed } = unitStatus(
-      {
-        shipping: o.shipping,
-        handedOffAt: asDate(o.handed_off_at),
-        buyerResponse: asResponse(o.buyer_response),
-        boxDeliveredAt: asDate(box?.delivered_at ?? null),
-        shippedAt: asDate(o.shipped_at),
-      },
-      now,
-    );
+    const { owed, state } = settle(o);
     const cut = o.host_cut_cents ?? 0;
     if (owed) earnedCents += cut;
     else pendingCents += cut;
@@ -96,11 +89,12 @@ export function buildHostDashboard(
       buyerName: o.buyer_name,
       units: o.units,
       shipping: o.shipping,
-      needsHandoff: o.shipping === "box" && !!o.pickup_code && !o.handed_off_at && !o.handoff_locked_at,
-      locked: !o.handed_off_at && !!o.handoff_locked_at,
+      needsHandoff: o.shipping === "box" && !!box?.delivered_at && state === "waiting",
+      locked: state === "waiting" && !!o.handoff_locked_at,
       handedOff: !!o.handed_off_at,
       boxArrived: !!box?.delivered_at,
       owed,
+      state,
       createdAt: o.created_at,
     };
   });
@@ -116,9 +110,9 @@ export function buildHostDashboard(
     openBox = { units: unitsIn(open.id), stage: state.stage, at: state.at.toISOString() };
   }
   const incoming = boxes
-    .filter((b) => b.status === "shipped" && live.some((o) => o.box_id === b.id && !o.handed_off_at))
+    .filter((b) => b.status === "shipped" && live.some((o) => o.box_id === b.id && settle(o).state === "waiting"))
     .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
-    .map((b) => ({ id: b.id, units: unitsIn(b.id), arrived: !!b.delivered_at }));
+    .map((b) => ({ id: b.id, units: unitsIn(b.id), arrived: !!b.delivered_at, left: live.filter((o) => o.box_id === b.id && settle(o).state === "waiting").length }));
 
   const paidCents = payouts.filter((p) => p.paid_at).reduce((sum, p) => sum + p.amount_cents, 0);
   return { earnedCents, paidCents, pendingCents, openBox, incoming, orders: views };

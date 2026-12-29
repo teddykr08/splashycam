@@ -16,16 +16,17 @@ export function GotItButtons({
 }) {
   const [state, formAction, pending] = useActionState(action, initial);
 
+  if (current === "yes") return <p className="sc-text">you said you got it. have fun out there.</p>;
+
   return (
     <form action={formAction} className="sc-gotit">
       <div className="sc-gotit__buttons">
         <button
-          className={`sc-btn sc-gotit__btn${current === "yes" ? " sc-gotit__btn--on" : ""}`}
+          className="sc-btn sc-gotit__btn"
           type="submit"
           name="answer"
           value="yes"
           disabled={pending}
-          aria-pressed={current === "yes"}
         >
           yes, got it
         </button>
@@ -37,16 +38,14 @@ export function GotItButtons({
           disabled={pending}
           aria-pressed={current === "no"}
         >
-          no, not yet
+          no, something&apos;s wrong
         </button>
       </div>
       <p className="sc-hint" role="status">
         {state.status === "error"
           ? state.message
-          : current === "yes"
-            ? "awesome. have fun out there."
-            : current === "no"
-              ? "got it. we'll look into it and DM you."
+          : current === "no"
+              ? "ok, we'll look into it. DM us what happened. if you get it later, change this to yes."
               : ""}
       </p>
     </form>
