@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { acceptBox, boxArrived, setHandedOut } from "../actions";
+import { acceptBox, boxArrived, declineBox, setHandedOut } from "../actions";
 import { BoxAccept } from "../_components/BoxAccept";
 import { CopyLink } from "../_components/CopyLink";
 import { INSTAGRAM, Logo } from "../../_components/Site";
@@ -117,7 +117,7 @@ async function Dashboard({
       </section>
       <p className="sc-hint sc-hostdash__pending">
         {HOST_CUT_PERCENT}% of every unit sold through your link or code
-        {taking && `, ${dollars(HOST_CUT_CENTS.box)} on every school box one`}. Cancelled orders don&apos;t count.
+        {taking && `, ${dollars(HOST_CUT_CENTS.box)} on every school box one`}.{money.pendingCents > 0 && ` ${dollars(money.pendingCents)} more once you hand out your box.`} Cancelled orders don&apos;t count.
       </p>
 
       {invited && (
@@ -128,9 +128,14 @@ async function Dashboard({
           <ol className="sc-text sc-boxsteps">
             <li>your players pay {dollars(UNIT_PRICE_CENTS.box)} instead of {dollars(UNIT_PRICE_CENTS.alone)}, and you earn {dollars(HOST_CUT_CENTS.box)} each.</li>
             <li>once {BOX_MIN_UNITS} are in, the last people get 2 days to join. then we ship them all to you, free.</li>
-            <li>you hand them out and check off each name here.</li>
+            <li>you hand them out and check off each name here. each one you check off adds {dollars(HOST_CUT_CENTS.box)} to what you&apos;re owed.</li>
           </ol>
           <BoxAccept action={acceptBox.bind(null, token)} />
+          <form action={declineBox.bind(null, token)}>
+            <button className="sc-admin__link" type="submit">
+              no thanks
+            </button>
+          </form>
         </section>
       )}
 
@@ -150,7 +155,7 @@ async function Dashboard({
             {box?.stage === "closed" && ". closed. we're packing it now. the next box opens after this one ships."}
             {box?.stage === "refund" && ". it didn't fill in time, so we're refunding everyone. you can start a new one after."}
           </p>
-          <p className="sc-hint">ships to {addressLines(host.ship_to).slice(1).join(", ")}. wrong? DM @{INSTAGRAM}.</p>
+          <p className="sc-hint">ships to {addressLines(host.ship_to).slice(1).join(", ")}. wrong, or can&apos;t do it anymore? DM @{INSTAGRAM}.</p>
         </section>
       )}
 

@@ -10,7 +10,7 @@ import { isAdmin } from "@/lib/admin-auth";
 import { hostCodesLive } from "@/lib/flags";
 import { loadRepRows, repLink, type RepRow } from "@/lib/reps";
 import { BOX_MIN_UNITS, boxReady, SHOP_TIME_ZONE } from "@/lib/rules";
-import { loadBoxes, type BoxView } from "@/lib/school-box";
+import { loadBoxes, loadStrayBoxOrders, type BoxView, type StrayOrder } from "@/lib/school-box";
 import { priceText } from "@/lib/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -34,9 +34,10 @@ async function Admin() {
   if (!(await isAdmin())) redirect("/admin/login");
   await connection(); // always fresh
   const db = createAdminClient();
-  const [rows, boxes, applications, reservations, waitlist] = await Promise.all([
+  const [rows, boxes, strays, applications, reservations, waitlist] = await Promise.all([
     loadRepRows(db),
     loadBoxes(db),
+    loadStrayBoxOrders(db),
     db
       .from("host_applications")
       .select("id, name, instagram, email, school, player_count, game_starts_on, game_ends_on, created_at")
@@ -62,7 +63,7 @@ async function Admin() {
       </div>
       <AddRepForm />
       <RepTable rows={rows} codesLive={hostCodesLive()} />
-      <Boxes boxes={boxes} />
+      <Boxes boxes={boxes} strays={strays} />
 
       <section className="sc-admin__section">
         <h2>Rep applications ({applications.data?.length ?? 0})</h2>
@@ -140,19 +141,36 @@ async function Admin() {
   );
 }
 
+const CANCEL = "in Shopify open each order, More actions, Cancel order, with a full refund. just pressing Refund doesn't clear it here";
+
 const STAGE: Record<BoxView["stage"], (b: BoxView) => string> = {
   filling: (b) => `filling · ${BOX_MIN_UNITS - b.units} more needed · refund if not full by ${when(b.at!)}`,
   closing: (b) => `full · more can join until ${when(b.at!)} · don't ship yet`,
   closed: () => "READY TO SHIP",
-  refund: () => "DIDN'T FILL: cancel and refund each order in Shopify, and it clears itself",
+  refund: () => `DIDN'T FILL: ${CANCEL}`,
+  hostout: () => `BOX IS OFF AND NEVER FILLED: ${CANCEL}`,
   shipped: (b) => (b.arrived ? "arrived · they're handing them out" : "shipped · waiting for them to say it's here"),
 };
 
 /** School boxes that need something: who's in, where it goes, and what to do next. */
-function Boxes({ boxes }: { boxes: BoxView[] }) {
+function Boxes({ boxes, strays }: { boxes: BoxView[]; strays: StrayOrder[] }) {
   return (
     <section className="sc-admin__section">
       <h2>School boxes ({boxes.length})</h2>
+      {strays.length > 0 && (
+        <div>
+          <p className="sc-admin__line">
+            <strong>PAID, BUT THE BOX WAS OFF: {CANCEL}</strong>
+          </p>
+          <ul>
+            {strays.map((o) => (
+              <li key={o.id}>
+                {o.name} × {o.units} · {o.email}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {boxes.length === 0 && <p className="sc-admin__line">None yet. A box shows here after its first order.</p>}
       {boxes.map((b) => (
         <div key={b.id}>
@@ -162,7 +180,7 @@ function Boxes({ boxes }: { boxes: BoxView[] }) {
           <p className="sc-admin__line">
             <strong>{STAGE[b.stage](b)}</strong>
           </p>
-          <p className="sc-admin__line">rep earns {priceText(b.cutCents)}</p>
+          <p className="sc-admin__line">rep earns {priceText(b.cutCents)}, owed as they hand them out</p>
           <p className="sc-admin__line">ship to: {b.address.join(", ")}</p>
           <ul>
             {b.orders.map((o) => (

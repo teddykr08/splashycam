@@ -7,7 +7,7 @@
 import { revalidatePath } from "next/cache";
 import { findHostByToken } from "@/lib/host-data";
 import { HANDOFF_MAX_WRONG, normalizePickupCode, PICKUP_CODE_LENGTH, recordWrongCode } from "@/lib/rules";
-import { parseShipTo } from "@/lib/school-box";
+import { closeBoxOffer, parseShipTo } from "@/lib/school-box";
 import type { Json } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -105,6 +105,14 @@ export async function acceptBox(token: string, _prev: BoxAcceptState, fd: FormDa
   }
   revalidatePath(`/h/${token}`);
   return { message: null };
+}
+
+/** The rep says no thanks, before anyone could order. */
+export async function declineBox(token: string) {
+  const host = await findHostByToken(token);
+  if (!host || !host.boxes_enabled || host.ship_to != null) return;
+  await closeBoxOffer(createAdminClient(), host.id);
+  revalidatePath(`/h/${token}`);
 }
 
 /** "It's here": the box arrived, so the rep can start handing them out. */

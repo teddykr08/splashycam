@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cancelOrder, recordOrder } from "./orders";
-import { loadBoxes, loadBoxProgress, parseShipTo } from "./school-box";
+import { buildRepRows, type RepHost, type RepOrder } from "./reps";
+import { closeBoxOffer, loadBoxes, loadBoxProgress, loadStrayBoxOrders, parseShipTo } from "./school-box";
 import { parseOrder, type ShopifyOrder } from "./shopify";
 import { fakeDb, type Row } from "./testing/fake-db";
 
@@ -59,6 +60,43 @@ describe("a school box, start to finish", () => {
     order.customer = { first_name: "Jake's", last_name: "Mom" };
     await recordOrder(db, parseOrder(order)!);
     expect(tables.orders[0].buyer_name).toBe("Jake Miller");
+  });
+
+  it("the rep's $5 is owed only once it's handed out, never on a refunded box", async () => {
+    const { tables, db, host, buy } = setup();
+    host.ship_to = ADDRESS;
+    await buy(1, 1);
+    const money = () => buildRepRows([{ id: "h1" } as RepHost], tables.orders as unknown as RepOrder[], [])[0];
+    expect(money()).toMatchObject({ owedCents: 0, pendingCents: 500, dueCents: 0 });
+    tables.orders[0].handed_off_at = "2027-01-10T00:00:00Z";
+    expect(money()).toMatchObject({ owedCents: 500, pendingCents: 0, dueCents: 500 });
+    tables.orders[0].handed_off_at = null;
+    await cancelOrder(db, "1");
+    expect(money()).toMatchObject({ owedCents: 0, pendingCents: 0, dueCents: 0 });
+  });
+
+  it("host backs out before it fills: refund now, late payers show up, and they're asked again next time", async () => {
+    const { db, host, buy } = setup();
+    host.ship_to = ADDRESS;
+    await buy(1, 1);
+    await closeBoxOffer(db, "h1");
+    expect(host).toMatchObject({ boxes_enabled: false, ship_to: null });
+    expect((await loadBoxes(db))[0].stage).toBe("hostout");
+    await buy(2, 1); // was already at checkout
+    expect(await loadStrayBoxOrders(db)).toMatchObject([{ name: "Buyer 2", units: 1 }]);
+    await cancelOrder(db, "1");
+    await cancelOrder(db, "2");
+    expect(await loadBoxes(db)).toEqual([]);
+    expect(await loadStrayBoxOrders(db)).toEqual([]);
+  });
+
+  it("turning off a full box still ships it", async () => {
+    const { db, host, buy } = setup();
+    host.ship_to = ADDRESS;
+    await buy(1, 3);
+    await closeBoxOffer(db, "h1");
+    expect(host.ship_to).toEqual(ADDRESS);
+    expect((await loadBoxes(db, later(49)))[0].stage).toBe("closed");
   });
 
   it("dropping back under 3 stops the countdown", async () => {

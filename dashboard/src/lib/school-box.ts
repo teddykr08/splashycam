@@ -72,7 +72,8 @@ export interface BoxView {
   id: string;
   code: string | null;
   school: string | null;
-  stage: BoxState["stage"] | "shipped";
+  /** "hostout": we turned it off before it filled, so it never will. Refund it. */
+  stage: BoxState["stage"] | "shipped" | "hostout";
   at: string | null;
   address: string[];
   orders: { id: string; name: string; email: string; units: number; handedOut: boolean }[];
@@ -92,7 +93,7 @@ export async function loadBoxes(db: Db, now = new Date()): Promise<BoxView[]> {
   if (boxes.error) throw boxes.error;
   if (!boxes.data?.length) return [];
   const [hosts, orders] = await Promise.all([
-    db.from("hosts").select("id, discount_code, school, ship_to").in("id", boxes.data.map((b) => b.host_id)),
+    db.from("hosts").select("id, discount_code, school, ship_to, boxes_enabled").in("id", boxes.data.map((b) => b.host_id)),
     db.from("orders").select(LIVE).in("box_id", boxes.data.map((b) => b.id)).neq("status", "cancelled"),
   ]);
   if (hosts.error) throw hosts.error;
@@ -107,7 +108,7 @@ export async function loadBoxes(db: Db, now = new Date()): Promise<BoxView[]> {
         id: b.id,
         code: host?.discount_code ?? null,
         school: host?.school ?? null,
-        stage: b.status === "open" ? state.stage : "shipped",
+        stage: b.status !== "open" ? "shipped" : !b.filled_at && host && !boxReady(host) ? "hostout" : state.stage,
         at: b.status === "open" ? state.at.toISOString() : null,
         address: addressLines(host?.ship_to),
         orders: mine.map((o) => ({ id: o.id, name: o.buyer_name, email: o.buyer_email, units: o.units, handedOut: !!o.handed_off_at })),
@@ -117,4 +118,39 @@ export async function loadBoxes(db: Db, now = new Date()): Promise<BoxView[]> {
       };
     })
     .filter((b) => b.orders.length > 0 && (b.stage !== "shipped" || b.orders.some((o) => !o.handedOut)));
+}
+
+const STRAY_FLAGS = ["box_host_no_boxes", "box_without_host", "boxes_not_live"];
+
+export interface StrayOrder {
+  id: string;
+  name: string;
+  email: string;
+  units: number;
+}
+
+/**
+ * Paid the school box price but isn't in a box: they were already at checkout
+ * when it got turned off. We have no address for them, so the owner has to act.
+ */
+export async function loadStrayBoxOrders(db: Db): Promise<StrayOrder[]> {
+  const { data, error } = await db.from("orders").select("id, buyer_name, buyer_email, units, flag, shipped_at").not("flag", "is", null).neq("status", "cancelled");
+  if (error) throw error;
+  return (data ?? [])
+    .filter((o) => !o.shipped_at && o.flag?.split(",").some((f) => STRAY_FLAGS.includes(f)))
+    .map((o) => ({ id: o.id, name: o.buyer_name, email: o.buyer_email, units: o.units }));
+}
+
+/**
+ * The box is off: us in /admin, or the rep saying no. Forgets the rep's yes, so
+ * turning it back on asks them again. A full box keeps its address: it still ships.
+ */
+export async function closeBoxOffer(db: Db, hostId: string): Promise<void> {
+  const open = await db.from("boxes").select("filled_at").eq("host_id", hostId).eq("status", "open").maybeSingle();
+  if (open.error) throw open.error;
+  const { error } = await db
+    .from("hosts")
+    .update(open.data?.filled_at ? { boxes_enabled: false } : { boxes_enabled: false, ship_to: null })
+    .eq("id", hostId);
+  if (error) throw error;
 }

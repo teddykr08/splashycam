@@ -26,9 +26,10 @@ const ORDER_QUESTIONS = [
 const BOX_QUESTIONS = [
   {
     q: "how does the school box work?",
-    a: `everyone orders on their own and pays $14.99. once ${BOX_MIN_UNITS} are in, there's ${BOX_GRACE_HOURS / 24} more days to join, then they all ship in one box to your host, who hands you yours.`,
+    a: `everyone orders on their own and pays $14.99. once ${BOX_MIN_UNITS} are in, there's ${BOX_GRACE_HOURS / 24} more days to join, then they all ship in one box to your host, who hand delivers yours.`,
   },
   { q: "what if the box doesn't fill up?", a: `if ${BOX_MIN_UNITS} aren't in within ${BOX_MAX_WAIT_DAYS} days of the first order, you get all your money back.` },
+  { q: "what if my host bails?", a: "you're paying us, not your host. if you don't get your mount, DM us and you get your money back." },
   { q: "school box or ship to me?", a: "the box is cheaper but you wait for it to fill. ship to me costs a little more and comes straight to your house." },
 ];
 

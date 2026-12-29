@@ -153,17 +153,18 @@ describe("rep table: attribution 3 ways, owed, mark paid", () => {
     expect(ava).toMatchObject({ units: 4, owedCents: 1000, paidCents: 1000, dueCents: 0 });
   });
 
-  it("cancelled orders don't count; box units earn $5", () => {
+  it("cancelled orders don't count; box units earn $5 once handed out", () => {
     const rows = buildRepRows(
       [{ ...ONT } as unknown as RepHost],
       [
-        { host_id: "h1", units: 2, shipping: "alone", status: "charged", attributed_by: "link" },
-        { host_id: "h1", units: 5, shipping: "box", status: "cancelled", attributed_by: "code" },
-        { host_id: "h1", units: 3, shipping: "box", status: "charged", attributed_by: "link" },
+        { host_id: "h1", units: 2, shipping: "alone", status: "charged", attributed_by: "link", handed_off_at: null },
+        { host_id: "h1", units: 5, shipping: "box", status: "cancelled", attributed_by: "code", handed_off_at: null },
+        { host_id: "h1", units: 1, shipping: "box", status: "charged", attributed_by: "link", handed_off_at: null },
+        { host_id: "h1", units: 2, shipping: "box", status: "charged", attributed_by: "link", handed_off_at: "2027-01-10T00:00:00Z" },
       ],
       [],
     );
-    expect(rows[0]).toMatchObject({ units: 5, viaLink: 2, viaCodeOnly: 0, owedCents: 500 + 1500 });
+    expect(rows[0]).toMatchObject({ units: 5, viaLink: 3, viaCodeOnly: 0, owedCents: 500 + 1000, pendingCents: 500 });
   });
 });
 

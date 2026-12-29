@@ -75,7 +75,7 @@ export async function countSchoolReservations(db: Db, host: Pick<DashboardHost, 
 
 export async function loadHostDashboard(
   token: string,
-): Promise<{ host: DashboardHost; dashboard: HostDashboard; reservations: number; money: { owedCents: number; paidCents: number } } | null> {
+): Promise<{ host: DashboardHost; dashboard: HostDashboard; reservations: number; money: { owedCents: number; pendingCents: number; paidCents: number } } | null> {
   const host = await findHostByToken(token);
   if (!host) return null;
 
@@ -96,7 +96,7 @@ export async function loadHostDashboard(
     dashboard: buildHostDashboard(orders.data ?? [], boxes.data ?? [], payouts.data ?? [], new Date()),
     reservations,
     // Same numbers as /admin: what each unit earns (cancelled orders excluded), and payouts.
-    money: (({ owedCents, paidCents }) => ({ owedCents, paidCents }))(
+    money: (({ owedCents, pendingCents, paidCents }) => ({ owedCents, pendingCents, paidCents }))(
       buildRepRows([{ id: host.id } as RepHost], orders.data ?? [], payouts.data ?? [])[0],
     ),
   };

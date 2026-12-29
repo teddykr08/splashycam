@@ -24,7 +24,7 @@ export interface Visit {
   discountCode: string | null;
 }
 
-const HINTS: Record<Delivery, string> = { box: "your host hands it to you at school", alone: "comes to your house" };
+const HINTS: Record<Delivery, string> = { box: "your host hand delivers it to you", alone: "comes to your house" };
 
 const closeTime = (iso: string) =>
   new Intl.DateTimeFormat("en-US", { timeZone: SHOP_TIME_ZONE, weekday: "short", month: "short", day: "numeric", hour: "numeric" }).format(new Date(iso));
@@ -280,7 +280,7 @@ export function BuyForm({ visit, won = false }: { visit: Visit; won?: boolean })
         </p>
       )}
       <p className="sc-drop">
-        {picked === "box" ? "free shipping. you pick it up from your host." : "free shipping, straight to you."}
+        {picked === "box" ? "free shipping. your host hand delivers it to you." : "free shipping, straight to you."}
         <br />
         {FIRST_DROP_NOTE}
       </p>

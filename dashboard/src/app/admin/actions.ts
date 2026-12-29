@@ -16,6 +16,7 @@ import {
   slugAfterCodeChange,
   uniqueClash,
 } from "@/lib/reps";
+import { closeBoxOffer } from "@/lib/school-box";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const UNIQUE_VIOLATION = "23505";
@@ -141,11 +142,10 @@ export async function turnBoxOn(hostId: string, _prev: BoxFormState, fd: FormDat
   return { message: null };
 }
 
-/** Stop taking box orders. Orders already in the box stay there until it ships. */
+/** Stop taking box orders. A full box still ships; one that never filled shows up to refund. */
 export async function turnBoxOff(hostId: string) {
   await requireAdmin();
-  const { error } = await createAdminClient().from("hosts").update({ boxes_enabled: false }).eq("id", hostId);
-  if (error) throw error;
+  await closeBoxOffer(createAdminClient(), hostId);
   done();
 }
 
