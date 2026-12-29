@@ -184,6 +184,7 @@ export function BuyForm({ visit, won = false }: { visit: Visit; won?: boolean })
   const [state, action, pending] = useActionState(startCheckout, checkoutInitial);
   const [qty, setQty] = useState(1);
   const [picked, setPicked] = useState<Delivery>(visit.options[0]);
+  const [forName, setForName] = useState("");
   // The rep's code takes 12.5% off each Ship to me unit at checkout; show the same total here,
   // with the full price crossed out next to it.
   // Winning the scope game takes 10% off instead, when there's no rep code.
@@ -210,6 +211,26 @@ export function BuyForm({ visit, won = false }: { visit: Visit; won?: boolean })
         onPick={setPicked}
       />
       {picked === "box" && visit.box && <BoxStatus box={visit.box} />}
+      {picked === "box" && (
+        <div className="sc-field-group">
+          <label className="sc-label" htmlFor="for">
+            Who&apos;s it for?
+          </label>
+          <input
+            id="for"
+            name="for"
+            className="sc-field"
+            value={forName}
+            onChange={(e) => setForName(e.target.value)}
+            placeholder={qty > 1 ? "everyone's names" : "first and last name"}
+            autoComplete="name"
+            minLength={2}
+            maxLength={60}
+            required
+          />
+          <p className="sc-hint">your host sees this so they know who to give it to.</p>
+        </div>
+      )}
       <div className="sc-field-group">
         <label className="sc-label" htmlFor="quantity">
           How many?

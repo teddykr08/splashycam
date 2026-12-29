@@ -27,12 +27,13 @@ export async function GET(_req: NextRequest, { params }: RouteContext<"/h/[token
 
   const box = boxesLive() && boxReady(host);
 
-  const [font, logo] = await Promise.all([
+  const [font, logo, scope] = await Promise.all([
     readFile(join(process.cwd(), "assets/fredoka-700.woff")),
     readFile(join(process.cwd(), "public/logo.png"), "base64"),
+    readFile(join(process.cwd(), "assets/story-scope.jpg"), "base64"),
   ]);
   // Long codes get a smaller size so they stay on one line (~800px inside the box; caps ≈ 0.62em wide).
-  const codeSize = Math.min(190, Math.floor((800 - 4 * code.length) / (0.62 * code.length)));
+  const codeSize = Math.min(130, Math.floor((800 - 4 * code.length) / (0.62 * code.length)));
 
   return new ImageResponse(
     (
@@ -44,7 +45,7 @@ export async function GET(_req: NextRequest, { params }: RouteContext<"/h/[token
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          gap: 70,
+          gap: 38,
           padding: 80,
           background: SKY,
           color: INK,
@@ -52,16 +53,21 @@ export async function GET(_req: NextRequest, { params }: RouteContext<"/h/[token
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- satori renders <img>, not next/image */}
-        <img src={`data:image/png;base64,${logo}`} width={460} height={460} alt="" />
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", fontSize: 100, lineHeight: 1.1 }}>
-          <span>use my code</span>
-          <span>{box ? `& get it for ${priceText(UNIT_PRICE_CENTS.box)}` : `for ${HOST_CODE_OFF_PERCENT}% off`}</span>
+        <img src={`data:image/png;base64,${logo}`} width={210} height={210} alt="" />
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", fontSize: 108, lineHeight: 1.05 }}>
+          <span>put a scope on</span>
+          <span>your water gun</span>
         </div>
+        <div style={{ display: "flex", border: `10px solid ${INK}`, borderRadius: 48, overflow: "hidden", background: "#f3f6f9" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- same */}
+          <img src={`data:image/jpeg;base64,${scope}`} width={600} height={600} alt="" />
+        </div>
+        <div style={{ display: "flex", fontSize: 66 }}>{box ? `${priceText(UNIT_PRICE_CENTS.box)} with my code` : `${HOST_CODE_OFF_PERCENT}% off with my code`}</div>
         <div
           style={{
             display: "flex",
             maxWidth: 920,
-            padding: "36px 60px",
+            padding: "18px 56px",
             border: `10px dashed ${INK}`,
             borderRadius: 48,
             background: CREAM,

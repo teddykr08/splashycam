@@ -6,7 +6,6 @@ import { BoxAccept } from "../_components/BoxAccept";
 import { CopyLink } from "../_components/CopyLink";
 import { INSTAGRAM, Logo } from "../../_components/Site";
 import { dollars } from "@/lib/host-dashboard";
-import { HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
 import { boxesLive, hostCodesLive } from "@/lib/flags";
 import { loadHostDashboard } from "@/lib/host-data";
 import { repLink } from "@/lib/reps";
@@ -80,21 +79,14 @@ async function Dashboard({
 
       <section className="sc-card sc-hostdash__card" aria-labelledby="post-title">
         <h2 className="sc-hostdash__h" id="post-title">
-          a text you can send
+          post this on your story
         </h2>
-        <CopyLink
-          id="share-text"
-          label="A text to send your players"
-          button="Copy text"
-          url={
-            taking
-              ? `this puts ur phone on ur water gun like a scope so u film ur kills. ${dollars(UNIT_PRICE_CENTS.box)} instead of $19.99 if u get it w me, i'll hand it to u at school. need ${BOX_MIN_UNITS} ppl for it to ship: ${shareUrl}`
-              : `this puts ur phone on ur water gun like a scope so u film ur kills. ${HOST_CODE_OFF_PERCENT}% off w my link: ${shareUrl}`
-          }
-        />
+        {/* eslint-disable-next-line @next/next/no-img-element -- made on the fly for this rep */}
+        <img className="sc-hostdash__story" src={`/h/${token}/story`} alt="Your story graphic, with your code on it" width={1080} height={1920} loading="lazy" />
         <a className="sc-btn sc-btn--wide" href={`/h/${token}/story`} download={`splashy-cam-${host.slug ?? "rep"}.png`}>
-          Download your story graphic
+          Download it
         </a>
+        <p className="sc-hint">Add your link with Instagram&apos;s link sticker.</p>
       </section>
 
       {hostCodesLive() && host.discount_code && (

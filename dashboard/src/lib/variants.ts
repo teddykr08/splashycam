@@ -7,6 +7,9 @@ import type { Delivery } from "./rules";
 
 export const DELIVERY_OPTION = "Delivery";
 /** Cart attribute carrying the host code (order.note_attributes in the webhook). */
+/** Cart attribute with the name a school box buyer typed: who the host hands it to. */
+export const FOR_ATTRIBUTE = "for";
+
 export const HOST_ATTRIBUTE = "host";
 export const VARIANT_TITLES: Record<Delivery, string> = { box: "School box", alone: "Ship to me" };
 

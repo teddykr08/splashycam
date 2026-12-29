@@ -12,7 +12,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Delivery } from "./rules";
 import { normalizeDiscountCodes } from "./attribution";
-import { HOST_ATTRIBUTE, HOST_CODE, VARIANT_TITLES } from "./variants";
+import { FOR_ATTRIBUTE, HOST_ATTRIBUTE, HOST_CODE, VARIANT_TITLES } from "./variants";
 
 export { HOST_ATTRIBUTE };
 const DELIVERY_VALUES: Record<string, Delivery> = Object.fromEntries(
@@ -103,6 +103,12 @@ export function parseVariantTitle(title: string | null | undefined): { pack: num
   return pack && parts.length === 2 ? { pack: Number(pack), delivery, old: true } : null;
 }
 
+/** "Who's it for?" on a school box: 2 to 60 characters with a letter in it, or null. */
+export function parseForName(raw: unknown): string | null {
+  const name = String(raw ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+  return name.length >= 2 && /\p{L}/u.test(name) ? name : null;
+}
+
 /**
  * Turns an order webhook payload into what we store, or null if the order has
  * no mount in it (e.g. only a gift card). One order = one row; units = the
@@ -126,7 +132,10 @@ export function parseOrder(order: ShopifyOrder): ParsedOrder | null {
   if (rawHost && !hostCode) flags.push("bad_host_code");
 
   const ship = order.shipping_address ?? null;
+  // School box: the name they typed on our page beats the one on the card, which can be a parent's.
+  const typed = variant!.delivery === "box" ? parseForName(findValue(order.note_attributes, FOR_ATTRIBUTE)) : null;
   const name =
+    typed ||
     ship?.name ||
     [ship?.first_name, ship?.last_name].filter(Boolean).join(" ") ||
     [order.customer?.first_name, order.customer?.last_name].filter(Boolean).join(" ") ||

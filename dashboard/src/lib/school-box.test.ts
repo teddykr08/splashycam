@@ -51,6 +51,16 @@ describe("a school box, start to finish", () => {
     expect(await loadBoxes(db)).toEqual([]);
   });
 
+  it("the host sees the name typed for it, not the card's", async () => {
+    const { tables, db, host } = setup();
+    host.ship_to = ADDRESS;
+    const order = boxOrder(9, 1);
+    order.note_attributes!.push({ name: "for", value: "  Jake   Miller " });
+    order.customer = { first_name: "Jake's", last_name: "Mom" };
+    await recordOrder(db, parseOrder(order)!);
+    expect(tables.orders[0].buyer_name).toBe("Jake Miller");
+  });
+
   it("dropping back under 3 stops the countdown", async () => {
     const { db, host, buy } = setup();
     host.ship_to = ADDRESS;
