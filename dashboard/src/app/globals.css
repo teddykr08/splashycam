@@ -1940,3 +1940,8 @@ body {
   border: var(--sc-outline) solid var(--sc-ink);
   border-radius: 16px;
 }
+
+.sc-gotit__btn--off {
+  background: #fff;
+  box-shadow: none;
+}

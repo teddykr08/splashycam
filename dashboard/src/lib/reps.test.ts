@@ -115,8 +115,11 @@ describe("rep table: attribution 3 ways, owed, mark paid", () => {
     tables = { hosts: [{ ...ONT, link_visits: 7 }, { ...WV }], orders: [], payouts: [] };
   });
   const db = () => fakeDb(tables);
-  const record = (o: ShopifyOrder) => recordOrder(db(), parseOrder(o)!);
-  const everyoneGotIt = () => tables.orders.forEach((o) => (o.buyer_response = "yes"));
+  const record = async (o: ShopifyOrder) => {
+    await recordOrder(db(), parseOrder(o)!);
+    for (const row of tables.orders) row.created_at ??= new Date().toISOString();
+  };
+  const everyoneGotIt = () => tables.orders.forEach((o) => (o.created_at = "2026-01-01T00:00:00Z"));
 
   it("link only, code only, both: each one sale for Ava, never twice", async () => {
     await record(order(1, { link: "ONT-7KX", quantity: 2 })); // link
@@ -163,10 +166,10 @@ describe("rep table: attribution 3 ways, owed, mark paid", () => {
     const rows = buildRepRows(
       [{ ...ONT } as unknown as RepHost],
       [
-        { host_id: "h1", units: 2, shipping: "alone", status: "charged", attributed_by: "link", handed_off_at: null, buyer_response: "yes", flag: null },
-        { host_id: "h1", units: 5, shipping: "box", status: "cancelled", attributed_by: "code", handed_off_at: null, buyer_response: "none", flag: null },
-        { host_id: "h1", units: 1, shipping: "box", status: "charged", attributed_by: "link", handed_off_at: null, buyer_response: "none", flag: null },
-        { host_id: "h1", units: 2, shipping: "box", status: "charged", attributed_by: "link", handed_off_at: "2027-01-10T00:00:00Z", buyer_response: "none", flag: null },
+        { host_id: "h1", units: 2, shipping: "alone", status: "charged", attributed_by: "link", handed_off_at: null, buyer_response: "yes", flag: null, created_at: "2026-01-01T00:00:00Z" },
+        { host_id: "h1", units: 5, shipping: "box", status: "cancelled", attributed_by: "code", handed_off_at: null, buyer_response: "none", flag: null, created_at: "2026-01-01T00:00:00Z" },
+        { host_id: "h1", units: 1, shipping: "box", status: "charged", attributed_by: "link", handed_off_at: null, buyer_response: "none", flag: null, created_at: "2026-01-01T00:00:00Z" },
+        { host_id: "h1", units: 2, shipping: "box", status: "charged", attributed_by: "link", handed_off_at: "2027-01-10T00:00:00Z", buyer_response: "none", flag: null, created_at: "2026-01-01T00:00:00Z" },
       ],
       [],
     );

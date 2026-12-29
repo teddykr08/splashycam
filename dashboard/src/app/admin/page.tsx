@@ -155,13 +155,10 @@ const STAGE: Record<BoxView["stage"], (b: BoxView) => string> = {
 };
 
 const SAID: Record<BoxView["orders"][number]["state"], string> = {
-  code: "✓ gave their code",
-  buyer_yes: "✓ said they got it",
-  us: "✓ you counted it",
-  rep_only: "rep says they gave it, no code",
+  yes: "✓ got it",
+  us: "buyer says no, you counted it anyway",
   rep_no: "rep says they didn't get it",
-  buyer_no: "BUYER SAYS THEY NEVER GOT IT",
-  disputed: "buyer says no, but their code was typed (rep still gets paid)",
+  buyer_no: "BUYER SAYS THEY DIDN'T GET IT",
   waiting: "",
 };
 
@@ -169,19 +166,19 @@ const SAID: Record<BoxView["orders"][number]["state"], string> = {
 function Checks({ checks }: { checks: OrderCheck[] }) {
   return (
     <section className="sc-admin__section">
-      <h2>Did they get it? ({checks.length})</h2>
+      <h2>Didn&apos;t get it ({checks.length})</h2>
       <p className="sc-admin__line">
-        a rep isn&apos;t owed until someone says the buyer got it. for ones we mailed, check the tracking, then press &quot;it got there&quot;. never arrived? {CANCEL}, or send another.
+the rep isn&apos;t paid for these. {CANCEL}, or send another. if you&apos;re sure they got it (tracking, or the rep and buyer sorted it out), press &quot;count it anyway&quot;.
       </p>
       <ul>
         {checks.map((o) => (
           <li key={o.id}>
             {o.name} × {o.units} · {o.email} · {o.shipping === "box" ? "school box" : "mailed"} · {o.rep ?? "no rep"} · ordered {o.ordered}
             {SAID[o.state] && ` · ${SAID[o.state]}`}{" "}
-            {o.state !== "disputed" && (
+            {o.state === "buyer_no" && (
               <form action={countDelivered.bind(null, o.id)} style={{ display: "inline" }}>
                 <button className="sc-admin__link" type="submit">
-                  it got there
+                  count it anyway
                 </button>
               </form>
             )}
@@ -220,7 +217,7 @@ function Boxes({ boxes, strays }: { boxes: BoxView[]; strays: StrayOrder[] }) {
           <p className="sc-admin__line">
             <strong>{STAGE[b.stage](b)}</strong>
           </p>
-          <p className="sc-admin__line">rep earns {priceText(b.cutCents)}, owed as people confirm</p>
+          <p className="sc-admin__line">rep earns {priceText(b.cutCents)}, owed as they mark people</p>
           <p className="sc-admin__line">ship to: {b.address.join(", ")}</p>
           <ul>
             {b.orders.map((o) => (

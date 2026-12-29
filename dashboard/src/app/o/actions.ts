@@ -17,8 +17,6 @@ export async function answerGotIt(rawKey: string, orderId: string, _prev: GotItS
   try {
     const order = (await loadBuyerViews(key)).find((v) => v.id === orderId);
     if (!order?.canConfirm) return { status: "error", message: "we can't take an answer on this one yet." };
-    // A yes is final here: it's what we pay the rep on.
-    if (order.response === "yes") return answer === "yes" ? { status: "saved" } : { status: "error", message: "you already said you got it. DM us if something's wrong." };
     const { error } = await createAdminClient()
       .from("orders")
       .update({ buyer_response: answer, buyer_responded_at: new Date().toISOString() })

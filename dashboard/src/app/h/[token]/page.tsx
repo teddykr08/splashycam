@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { acceptBox, boxArrived, confirmHandoff, declineBox, markNoCode } from "../actions";
+import { acceptBox, boxArrived, declineBox, markHandoff } from "../actions";
 import { BoxAccept } from "../_components/BoxAccept";
-import { HandoffForm } from "../_components/HandoffForm";
 import { CopyLink } from "../_components/CopyLink";
 import { INSTAGRAM, Logo } from "../../_components/Site";
 import { dollars } from "@/lib/host-dashboard";
 import { boxesLive, hostCodesLive } from "@/lib/flags";
 import type { HostOrderView } from "@/lib/host-dashboard";
 import { loadHostDashboard } from "@/lib/host-data";
+import { MAIL_COUNT_DAYS } from "@/lib/settle";
 import { repLink } from "@/lib/reps";
 import { addressLines } from "@/lib/school-box";
 import { BOX_MIN_UNITS, boxReady, HOST_CUT_CENTS, HOST_CUT_PERCENT, SHOP_TIME_ZONE, UNIT_PRICE_CENTS } from "@/lib/rules";
@@ -130,7 +130,7 @@ async function Dashboard({
           <ol className="sc-text sc-boxsteps">
             <li>your players pay {dollars(UNIT_PRICE_CENTS.box)} instead of {dollars(UNIT_PRICE_CENTS.alone)}, and you earn {dollars(HOST_CUT_CENTS.box)} each.</li>
             <li>once {BOX_MIN_UNITS} are in, the last people get 2 days to join. then we ship them all to you, free.</li>
-            <li>you hand them out. each person reads you a code from their order email, you type it here, and {dollars(HOST_CUT_CENTS.box)} gets added to what you&apos;re owed.</li>
+            <li>you hand them out and mark each person here. {dollars(HOST_CUT_CENTS.box)} gets added for each one who got theirs.</li>
           </ol>
           <BoxAccept action={acceptBox.bind(null, token)} />
           <form action={declineBox.bind(null, token)}>
@@ -211,68 +211,45 @@ async function Dashboard({
   );
 }
 
-/** What we know about one order, and what the rep can do about it. */
+/** Whether this person got theirs, and the rep's yes / no for box orders. */
 function OrderState({ o, token }: { o: HostOrderView; token: string }) {
-  const undo = (
-    <form action={markNoCode.bind(null, token, o.id, "undo")}>
-      <button className="sc-admin__link" type="submit">
-        undo
+  const say = (what: "gave" | "didnt" | "undo", label: string, big = false) => (
+    <form action={markHandoff.bind(null, token, o.id, what)}>
+      <button className={big ? "sc-btn sc-btn--wide" : "sc-admin__link"} type="submit">
+        {label}
       </button>
     </form>
   );
   switch (o.state) {
-    case "code":
-    case "buyer_yes":
     case "us":
-    case "disputed":
       return <p className="sc-hint">✓ they got it.</p>;
-    case "buyer_no":
+    case "yes":
       return (
         <>
-          <p className="sc-hint">they say something&apos;s wrong, so it doesn&apos;t count right now. their code fixes it, or DM @{INSTAGRAM}.</p>
-          {o.shipping === "box" && !o.handedOff && !o.locked && <HandoffForm orderId={o.id} action={confirmHandoff.bind(null, token, o.id)} />}
+          <p className="sc-hint">✓ they got it.</p>
+          {o.shipping === "box" && say("undo", "undo")}
         </>
       );
-    case "rep_only":
+    case "buyer_no":
       return (
-        <>
-          <p className="sc-hint">✓ you said you gave it to them, no code.</p>
-          {undo}
-        </>
+        <p className="sc-hint">
+          <strong>they say they didn&apos;t get it</strong>, so it doesn&apos;t count right now. ask them about it. they can switch it back to yes on the order page in their email. still stuck? DM @{INSTAGRAM}.
+        </p>
       );
     case "rep_no":
       return (
         <>
           <p className="sc-hint">you said they didn&apos;t get it. we&apos;ll sort it out with them.</p>
-          {undo}
+          {say("undo", "undo")}
         </>
       );
   }
-  if (o.shipping === "alone") return <p className="sc-hint">ships straight to them. it counts once we know it got there.</p>;
+  if (o.shipping === "alone") return <p className="sc-hint">ships straight to them. it counts {MAIL_COUNT_DAYS} days after they order, unless they say it never came.</p>;
   if (!o.boxArrived) return <p className="sc-hint">comes in your school box.</p>;
   return (
     <>
-      {o.locked ? (
-        <p className="sc-hint">too many wrong codes, so codes are off for this one.</p>
-      ) : (
-        <HandoffForm orderId={o.id} action={confirmHandoff.bind(null, token, o.id)} />
-      )}
-      <details className="sc-qa__item">
-        <summary>no code?</summary>
-        <p>
-          it&apos;s in their order email. if they can&apos;t find it, take a photo of the mount in their hand, no faces. just keep it on your phone in case they say they never got it.
-        </p>
-        <form action={markNoCode.bind(null, token, o.id, "gave")}>
-          <button className="sc-btn sc-btn--wide" type="submit">
-            i gave it to them
-          </button>
-        </form>
-        <form action={markNoCode.bind(null, token, o.id, "didnt")}>
-          <button className="sc-admin__link" type="submit">
-            they didn&apos;t get one
-          </button>
-        </form>
-      </details>
+      {say("gave", "i gave it to them", true)}
+      {say("didnt", "they didn't get one")}
     </>
   );
 }

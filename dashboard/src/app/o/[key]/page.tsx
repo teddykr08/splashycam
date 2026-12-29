@@ -90,14 +90,12 @@ function OrderCard({ v, buyerKey }: { v: BuyerView; buyerKey: string }) {
       </p>
       <p className="sc-buyer__status">{statusLine(v)}</p>
 
-      {v.pickupCode && (
-        <section className="sc-card sc-pickup">
-          <h2 className="sc-pickup__label">your code</h2>
-          <p className="sc-pickup__code">{v.pickupCode}</p>
-          <p className="sc-hint">
-            <strong>only give this to your host once it&apos;s in your hand.</strong> it tells us you got it.
-          </p>
-        </section>
+      {!v.canConfirm && v.stage !== "cancelled" && (
+        <p className="sc-text">
+          {v.shipping === "box"
+            ? "when your host gives it to you, they mark it, and that counts as a yes from you. if they mark it and you never got it, come back here and tap no."
+            : `if it hasn't shown up by ${day(v.countsOn!)}, come back here and tap no.`}
+        </p>
       )}
 
       {v.canConfirm && (

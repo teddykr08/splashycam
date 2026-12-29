@@ -2,10 +2,9 @@
  * What the order webhooks do to the database. Every step is safe to repeat:
  * Shopify can deliver the same webhook more than once.
  */
-import { randomInt } from "node:crypto";
 import { attributeOrder, REP_FALLBACK_CODE } from "./attribution";
 import { boxesLive } from "./flags";
-import { BOX_MIN_UNITS, classifyOrder, generatePickupCode, hostCutCents, orderPriceCents } from "./rules";
+import { BOX_MIN_UNITS, classifyOrder, hostCutCents, orderPriceCents } from "./rules";
 import type { ParsedOrder } from "./shopify";
 import type { Json } from "./database.types";
 import type { Db } from "./supabase/admin";
@@ -20,7 +19,6 @@ export type RecordResult =
       shipping: "box" | "alone";
       boxId: string | null;
       flag: string | null;
-      pickupCode: string | null;
     };
 
 /** orders/create: store the order, in its host's open box or as shipping alone. */
@@ -73,14 +71,9 @@ export async function recordOrder(db: Db, parsed: ParsedOrder): Promise<RecordRe
   const boxId = shipping === "box" ? await openBoxFor(db, hostId!) : null;
   const flag = flags.length ? flags.join(",") : null;
 
-  // Box orders get a pickup code for the handoff. Codes are unique; on the rare
-  // collision, draw a new one.
-  let inserted;
-  for (let attempt = 0; ; attempt++) {
-    const pickupCode = shipping === "box" ? generatePickupCode(randomInt) : null;
-    inserted = await db
-      .from("orders")
-      .insert({
+  const inserted = await db
+    .from("orders")
+    .insert({
       shopify_order_id: parsed.shopifyOrderId,
       host_id: hostId,
       box_id: boxId,
@@ -94,24 +87,20 @@ export async function recordOrder(db: Db, parsed: ParsedOrder): Promise<RecordRe
       paid_cents: parsed.paidCents,
       // Recorded now, owed only once the units count as delivered (rules.unitStatus).
       host_cut_cents: hostCutCents(parsed.units, shipping, hostId !== null),
-      pickup_code: pickupCode,
       buyer_key: parsed.buyerKey,
       attributed_by: attribution.by,
       discount_code: hostDiscountCode ?? parsed.discountCodes[0] ?? null,
       flag,
     })
-      .select("id, pickup_code")
-      .single();
-    if (!inserted.error) break;
-    const err = inserted.error;
-    const codeTaken = err.code === UNIQUE_VIOLATION && /pickup_code/.test(`${err.message} ${err.details ?? ""}`);
-    if (codeTaken && attempt < 4) continue;
-    if (err.code === UNIQUE_VIOLATION && !codeTaken) return { result: "duplicate" }; // same webhook, in parallel
-    throw err;
+    .select("id")
+    .single();
+  if (inserted.error) {
+    if (inserted.error.code === UNIQUE_VIOLATION) return { result: "duplicate" }; // same webhook, in parallel
+    throw inserted.error;
   }
 
   if (boxId) await syncFilledAt(db, boxId);
-  return { result: "recorded", orderId: inserted.data.id, shipping, boxId, flag, pickupCode: inserted.data.pickup_code };
+  return { result: "recorded", orderId: inserted.data.id, shipping, boxId, flag };
 }
 
 export type CancelResult = { result: "not_found" } | { result: "cancelled"; boxId: string | null };

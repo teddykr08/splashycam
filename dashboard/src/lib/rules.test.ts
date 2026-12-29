@@ -2,12 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   boxState,
   classifyOrder,
-  generatePickupCode,
-  recordWrongCode,
   hostCutCents,
-  normalizePickupCode,
   orderPriceCents,
-  PICKUP_ALPHABET,
   payoutWeekStart,
   soloShipDate,
 } from "./rules";
@@ -95,43 +91,6 @@ describe("solo shipping", () => {
     expect(soloShipDate(d("2027-01-09T07:00:00Z"))).toBe("2027-01-11");
     // Thursday 9pm Pacific = Friday 05:00 UTC → Thursday's order → Friday
     expect(soloShipDate(d("2027-01-08T05:00:00Z"))).toBe("2027-01-08");
-  });
-});
-
-describe("pickup codes", () => {
-  it("6 characters from the readable alphabet", () => {
-    let i = 0;
-    const code = generatePickupCode(() => i++ % PICKUP_ALPHABET.length);
-    expect(code).toBe("012345");
-    const n = 31;
-    expect(generatePickupCode(() => n)).toBe("ZZZZZZ");
-    expect(PICKUP_ALPHABET).not.toMatch(/[ILOU]/);
-  });
-
-  it("normalizes what a host types", () => {
-    expect(normalizePickupCode(" ab-c 1o9 ")).toBe("ABC109");
-    expect(normalizePickupCode("lixo")).toBe("11X0"); // L→1, I→1, X stays, O→0
-  });
-});
-
-describe("wrong pickup-code tries", () => {
-  const t = (min: number) => new Date(Date.UTC(2027, 2, 1, 12, min));
-
-  it("locks on the 5th wrong try within an hour", () => {
-    let a = { count: 0, since: null as Date | null };
-    for (let i = 1; i <= 4; i++) {
-      const r = recordWrongCode(a, t(i * 5));
-      expect(r.lock).toBe(false);
-      a = r;
-    }
-    expect(a.count).toBe(4);
-    expect(recordWrongCode(a, t(30)).lock).toBe(true);
-  });
-
-  it("the window resets an hour after its first wrong try", () => {
-    const a = { count: 4, since: t(0) };
-    const r = recordWrongCode(a, t(60));
-    expect(r).toEqual({ count: 1, since: t(60), lock: false });
   });
 });
 

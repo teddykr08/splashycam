@@ -3,7 +3,7 @@
  * database), tested in admin-view.test.ts.
  */
 import { schoolKey } from "./launch";
-import { boxState, PICKUP_ALPHABET, soloShipDate, type Shipping } from "./rules";
+import { boxState, CODE_ALPHABET, soloShipDate, type Shipping } from "./rules";
 
 export interface AdminHost {
   id: string;
@@ -46,9 +46,7 @@ export interface AdminOrder {
   paid_cents: number | null;
   host_cut_cents: number | null;
   flag: string | null;
-  pickup_code: string | null;
   handed_off_at: string | null;
-  handoff_locked_at: string | null;
   buyer_response: string;
   shipped_at: string | null;
   tracking: string | null;
@@ -134,7 +132,7 @@ export function makeHostCode(school: string, randomInt: (max: number) => number)
     .filter(Boolean);
   const word = (words.find((w) => !FILLER.has(w)) ?? words[0] ?? "HOST").slice(0, 10);
   let suffix = "";
-  for (let i = 0; i < 3; i++) suffix += PICKUP_ALPHABET[randomInt(PICKUP_ALPHABET.length)];
+  for (let i = 0; i < 3; i++) suffix += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
   return `${word}-${suffix}`;
 }
 

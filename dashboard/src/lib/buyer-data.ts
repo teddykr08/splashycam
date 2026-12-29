@@ -7,7 +7,7 @@ export async function loadBuyerViews(key: string, now = new Date()): Promise<Buy
   const db = createAdminClient();
   const orders = await db
     .from("orders")
-    .select("id, buyer_name, units, shipping, status, pickup_code, handed_off_at, buyer_response, shipped_at, created_at, box_id")
+    .select("id, buyer_name, units, shipping, status, handed_off_at, buyer_response, shipped_at, created_at, box_id")
     .eq("buyer_key", key)
     .order("created_at", { ascending: false });
   if (orders.error) throw orders.error;

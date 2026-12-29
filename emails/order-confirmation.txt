@@ -1,0 +1,73 @@
+{%- comment -%} Splashy Cam. School box orders have a line with the variant "School box". {%- endcomment -%}
+{%- assign is_box = false -%}
+{%- for line in subtotal_line_items -%}{%- if line.variant.title == 'School box' -%}{%- assign is_box = true -%}{%- endif -%}{%- endfor -%}
+{%- assign first_name = customer.first_name -%}
+{%- if is_box and attributes.for -%}{%- assign first_name = attributes.for | split: ' ' | first -%}{%- endif -%}
+{%- if attributes.page -%}{%- assign page_url = 'https://www.splashycam.shop/o/' | append: attributes.page -%}{%- else -%}{%- assign page_url = order_status_url -%}{%- endif -%}
+{%- capture email_title -%}{%- if is_box -%}you're in the box{%- if first_name != blank -%}, {{ first_name }}{%- endif -%}{%- else -%}got your order{%- if first_name != blank -%}, {{ first_name }}{%- endif -%}{%- endif -%}{%- endcapture -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>{{ email_title }}</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="color-scheme" content="light">
+</head>
+<body style="margin:0;padding:0;background:#fff5e1;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fff5e1;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
+
+<tr><td align="center" style="padding-bottom:16px;">
+<a href="https://www.splashycam.shop"><img src="https://www.splashycam.shop/email-logo.png" alt="Splashy Cam" width="110" style="display:block;border:0;"></a>
+</td></tr>
+
+<tr><td style="background:#ffffff;border:3px solid #1d2b3a;border-radius:20px;padding:28px 24px;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;font-size:16px;line-height:1.5;">
+<h1 style="margin:0 0 12px;font-size:28px;line-height:1.15;">{{ email_title }}</h1>
+{% if has_pending_payment %}
+<p style="margin:0 0 12px;"><strong>your payment is still going through.</strong> we'll get started as soon as it does.</p>
+{% endif %}
+{% if is_box %}
+<p style="margin:0 0 12px;">your mount ships with everyone else's to your host, who hand delivers it to you.</p>
+<ol style="margin:0;padding-left:22px;">
+<li>once 3 people are in, there's 2 more days to join.</li>
+<li>then the box ships to your host. we'll email you.</li>
+<li>your host gives it to you and marks that you got it.</li>
+</ol>
+<p style="margin:12px 0 0;">if the box doesn't fill, you get all your money back.</p>
+{% else %}
+<p style="margin:0;">we'll send it out in 1-2 business days. you'll get another email when it's on the way.</p>
+{% endif %}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0;"><tr><td style="background:#ff8a1e;border:3px solid #1d2b3a;border-radius:999px;">
+<a href="{{ page_url }}" style="display:inline-block;padding:12px 26px;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;font-size:17px;font-weight:bold;text-decoration:none;">see your order</a>
+</td></tr></table>
+<h2 style="margin:24px 0 8px;padding-top:20px;border-top:2px dashed #1d2b3a;font-size:18px;">what you got</h2>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+{% for line in subtotal_line_items %}
+<tr><td style="font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;padding:4px 0;">{{ line.title }} &times; {{ line.quantity }}</td><td align="right" valign="top" style="white-space:nowrap;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;padding:4px 0;">{{ line.original_line_price | money }}</td></tr>
+{% endfor %}
+{% if total_discounts > 0 %}
+<tr><td style="font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;padding:4px 0;">discount</td><td align="right" valign="top" style="white-space:nowrap;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;padding:4px 0;">-{{ total_discounts | money }}</td></tr>
+{% endif %}
+<tr><td style="font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;padding:4px 0;">shipping</td><td align="right" valign="top" style="white-space:nowrap;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;padding:4px 0;">{% if shipping_price > 0 %}{{ shipping_price | money }}{% else %}free{% endif %}</td></tr>
+{% if tax_price > 0 %}
+<tr><td style="font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;padding:4px 0;">tax</td><td align="right" valign="top" style="white-space:nowrap;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;padding:4px 0;">{{ tax_price | money }}</td></tr>
+{% endif %}
+<tr><td style="font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;font-weight:bold;font-size:18px;padding:4px 0;">total</td><td align="right" valign="top" style="white-space:nowrap;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;font-weight:bold;font-size:18px;padding:4px 0;">{{ total_price | money }}</td></tr>
+</table>
+{% if requires_shipping and shipping_address and is_box == false %}
+<h2 style="margin:24px 0 8px;padding-top:20px;border-top:2px dashed #1d2b3a;font-size:18px;">going to</h2>
+{{ shipping_address | format_address }}
+{% endif %}
+</td></tr>
+
+<tr><td align="center" style="padding:18px 8px 0;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;font-size:13px;line-height:1.5;">
+order {{ order_name }}<br>
+something wrong? reply to this email or DM <a href="https://www.instagram.com/splashycam.shop/" style="color:#1d2b3a;">@splashycam.shop</a>
+<!-- shopify-managed-taxes-footer -->
+</td></tr>
+
+</table>
+</td></tr></table>
+</body>
+</html>

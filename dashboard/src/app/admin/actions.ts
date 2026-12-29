@@ -162,7 +162,7 @@ export async function markBoxShipped(boxId: string) {
   done();
 }
 
-/** We checked (tracking, or a photo) and it got there: it counts, whatever anyone said before. */
+/** The buyer said no, but we checked and they got it. */
 export async function countDelivered(orderId: string) {
   await requireAdmin();
   const db = createAdminClient();

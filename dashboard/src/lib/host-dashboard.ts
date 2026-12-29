@@ -12,9 +12,7 @@ export interface HostOrderRow {
   shipping: Shipping;
   status: string;
   box_id: string | null;
-  pickup_code: string | null;
   handed_off_at: string | null;
-  handoff_locked_at: string | null;
   buyer_response: string;
   flag: string | null;
   host_cut_cents: number | null;
@@ -42,8 +40,6 @@ export interface HostOrderView {
   shipping: Shipping;
   /** In a box that arrived, and nobody has said yet whether they got it. */
   needsHandoff: boolean;
-  /** Too many wrong codes: locked until the owner clears it. */
-  locked: boolean;
   handedOff: boolean;
   /** Their box got to the rep, so they can hand it out. */
   boxArrived: boolean;
@@ -80,7 +76,7 @@ export function buildHostDashboard(
   let pendingCents = 0;
   const views: HostOrderView[] = live.map((o) => {
     const box = o.box_id ? boxById.get(o.box_id) : undefined;
-    const { owed, state } = settle(o);
+    const { owed, state } = settle(o, now);
     const cut = o.host_cut_cents ?? 0;
     if (owed) earnedCents += cut;
     else pendingCents += cut;
@@ -90,7 +86,6 @@ export function buildHostDashboard(
       units: o.units,
       shipping: o.shipping,
       needsHandoff: o.shipping === "box" && !!box?.delivered_at && state === "waiting",
-      locked: state === "waiting" && !!o.handoff_locked_at,
       handedOff: !!o.handed_off_at,
       boxArrived: !!box?.delivered_at,
       owed,
@@ -99,7 +94,7 @@ export function buildHostDashboard(
     };
   });
 
-  // Newest first, but orders waiting for a handoff on top.
+  // Newest first, but people the rep still has to mark on top.
   views.sort((a, b) => Number(b.needsHandoff) - Number(a.needsHandoff) || b.createdAt.localeCompare(a.createdAt));
 
   const open = boxes.find((b) => b.status === "open");
@@ -110,9 +105,9 @@ export function buildHostDashboard(
     openBox = { units: unitsIn(open.id), stage: state.stage, at: state.at.toISOString() };
   }
   const incoming = boxes
-    .filter((b) => b.status === "shipped" && live.some((o) => o.box_id === b.id && settle(o).state === "waiting"))
+    .filter((b) => b.status === "shipped" && live.some((o) => o.box_id === b.id && settle(o, now).state === "waiting"))
     .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
-    .map((b) => ({ id: b.id, units: unitsIn(b.id), arrived: !!b.delivered_at, left: live.filter((o) => o.box_id === b.id && settle(o).state === "waiting").length }));
+    .map((b) => ({ id: b.id, units: unitsIn(b.id), arrived: !!b.delivered_at, left: live.filter((o) => o.box_id === b.id && settle(o, now).state === "waiting").length }));
 
   const paidCents = payouts.filter((p) => p.paid_at).reduce((sum, p) => sum + p.amount_cents, 0);
   return { earnedCents, paidCents, pendingCents, openBox, incoming, orders: views };

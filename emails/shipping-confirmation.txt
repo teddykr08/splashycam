@@ -1,0 +1,63 @@
+{%- comment -%} Splashy Cam. School box orders have a line with the variant "School box". {%- endcomment -%}
+{%- assign is_box = false -%}
+{%- for line in fulfillment.fulfillment_line_items -%}{%- if line.line_item.variant.title == 'School box' -%}{%- assign is_box = true -%}{%- endif -%}{%- endfor -%}
+{%- assign first_name = customer.first_name -%}
+{%- if is_box and attributes.for -%}{%- assign first_name = attributes.for | split: ' ' | first -%}{%- endif -%}
+{%- if attributes.page -%}{%- assign page_url = 'https://www.splashycam.shop/o/' | append: attributes.page -%}{%- else -%}{%- assign page_url = order_status_url -%}{%- endif -%}
+{%- capture email_title -%}{%- if is_box -%}your school box is on the way{%- else -%}it's on the way{%- endif -%}{%- endcapture -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>{{ email_title }}</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="color-scheme" content="light">
+</head>
+<body style="margin:0;padding:0;background:#fff5e1;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fff5e1;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
+
+<tr><td align="center" style="padding-bottom:16px;">
+<a href="https://www.splashycam.shop"><img src="https://www.splashycam.shop/email-logo.png" alt="Splashy Cam" width="110" style="display:block;border:0;"></a>
+</td></tr>
+
+<tr><td style="background:#ffffff;border:3px solid #1d2b3a;border-radius:20px;padding:28px 24px;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;font-size:16px;line-height:1.5;">
+<h1 style="margin:0 0 12px;font-size:28px;line-height:1.15;">{{ email_title }}</h1>
+{% if is_box %}
+<p style="margin:0;">the box just shipped to your host. when it gets there, they'll hand deliver yours to you.</p>
+<h2 style="margin:24px 0 8px;padding-top:20px;border-top:2px dashed #1d2b3a;font-size:18px;">did you get it?</h2>
+<p style="margin:0;">when your host gives it to you, they mark that you got it. <strong>you don't have to do anything.</strong></p>
+<p style="margin:12px 0 0;">if they mark it and you never got it, open your order and tap no. you can switch it back any time.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0;"><tr><td style="background:#ff8a1e;border:3px solid #1d2b3a;border-radius:999px;">
+<a href="{{ page_url }}" style="display:inline-block;padding:12px 26px;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;font-size:17px;font-weight:bold;text-decoration:none;">see your order</a>
+</td></tr></table>
+{% else %}
+<p style="margin:0;">we just mailed your Splashy Cam{% if first_name != blank %}, {{ first_name }}{% endif %}.</p>
+{% if fulfillment.tracking_url %}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0;"><tr><td style="background:#ff8a1e;border:3px solid #1d2b3a;border-radius:999px;">
+<a href="{{ fulfillment.tracking_url }}" style="display:inline-block;padding:12px 26px;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;font-size:17px;font-weight:bold;text-decoration:none;">track it</a>
+</td></tr></table>
+{% endif %}
+{% if fulfillment.tracking_numbers.size > 0 %}
+<p style="margin:12px 0 0;font-size:14px;">{{ fulfillment.tracking_company }} {{ fulfillment.tracking_numbers | join: ', ' }}</p>
+{% endif %}
+<h2 style="margin:24px 0 8px;padding-top:20px;border-top:2px dashed #1d2b3a;font-size:18px;">did you get it?</h2>
+<p style="margin:0;">if it shows up, <strong>you don't have to do anything.</strong> if it doesn't, <a href="{{ page_url }}" style="color:#1d2b3a;font-weight:bold;">open your order</a> and tap no.</p>
+{% endif %}
+<h2 style="margin:24px 0 8px;padding-top:20px;border-top:2px dashed #1d2b3a;font-size:18px;">what's in it</h2>
+{% for line in fulfillment.fulfillment_line_items %}
+<p style="margin:0 0 4px;">{{ line.line_item.title }} &times; {{ line.quantity }}</p>
+{% endfor %}
+</td></tr>
+
+<tr><td align="center" style="padding:18px 8px 0;font-family:Arial,Helvetica,sans-serif;color:#1d2b3a;font-size:13px;line-height:1.5;">
+order {{ order_name }}<br>
+something wrong? reply to this email or DM <a href="https://www.instagram.com/splashycam.shop/" style="color:#1d2b3a;">@splashycam.shop</a>
+<!-- shopify-managed-taxes-footer -->
+</td></tr>
+
+</table>
+</td></tr></table>
+</body>
+</html>

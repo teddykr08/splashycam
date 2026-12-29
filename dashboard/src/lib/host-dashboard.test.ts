@@ -9,9 +9,7 @@ const order = (over: Partial<HostOrderRow>): HostOrderRow => ({
   shipping: "box",
   status: "charged",
   box_id: "b1",
-  pickup_code: "ABC123",
   handed_off_at: null,
-  handoff_locked_at: null,
   buyer_response: "none",
   flag: null,
   host_cut_cents: 300,
@@ -27,9 +25,9 @@ describe("host dashboard", () => {
       [
         order({ id: "a", handed_off_at: "2027-03-19T00:00:00Z" }), // owed
         order({ id: "b" }), // pending
-        order({ id: "c", buyer_response: "yes" }), // owed
+        order({ id: "c", handed_off_at: "2027-03-19T00:00:00Z", buyer_response: "yes" }), // owed
         order({ id: "d", status: "cancelled" }), // ignored
-        order({ id: "e", shipping: "alone", box_id: null, pickup_code: null, host_cut_cents: 150 }), // pending: nobody said
+        order({ id: "e", shipping: "alone", box_id: null, host_cut_cents: 150 }), // pending: ordered 2 days ago
       ],
       [openBox],
       [{ amount_cents: 300, paid_at: "2027-03-15T00:00:00Z" }, { amount_cents: 999, paid_at: null }],
@@ -55,11 +53,6 @@ describe("host dashboard", () => {
     expect(d.orders.map((o) => o.id)).toEqual(["wait", "done"]);
     expect(d.orders[0].needsHandoff).toBe(true);
     expect(d.orders[1].needsHandoff).toBe(false);
-  });
-
-  it("a locked order isn't offered for handoff", () => {
-    const d = buildHostDashboard([order({ id: "x", handoff_locked_at: "2027-03-19T00:00:00Z" })], [openBox], [], now);
-    expect(d.orders[0]).toMatchObject({ needsHandoff: false, locked: true });
   });
 
   it("open box: how many mounts are in, and what happens next", () => {

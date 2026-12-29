@@ -15,7 +15,7 @@ export interface BoxProgress {
   at: string | null;
 }
 
-const LIVE = "id, box_id, buyer_name, buyer_email, units, status, handed_off_at, shipping, buyer_response, flag";
+const LIVE = "id, box_id, buyer_name, buyer_email, units, status, handed_off_at, shipping, buyer_response, flag, created_at";
 
 /** What buyers see for this rep: null unless their box is on, accepted and taking orders. */
 export async function loadBoxProgress(
@@ -112,7 +112,7 @@ export async function loadBoxes(db: Db, now = new Date()): Promise<BoxView[]> {
         stage: b.status !== "open" ? "shipped" : !b.filled_at && host && !boxReady(host) ? "hostout" : state.stage,
         at: b.status === "open" ? state.at.toISOString() : null,
         address: addressLines(host?.ship_to),
-        orders: mine.map((o) => ({ id: o.id, name: o.buyer_name, email: o.buyer_email, units: o.units, state: settle(o).state })),
+        orders: mine.map((o) => ({ id: o.id, name: o.buyer_name, email: o.buyer_email, units: o.units, state: settle(o, now).state })),
         units,
         cutCents: units * HOST_CUT_CENTS.box,
         arrived: !!b.delivered_at,
@@ -168,10 +168,10 @@ export interface OrderCheck {
   ordered: string;
 }
 
-/** Every order where a rep's pay or a refund is up to us: shipped ones nobody confirmed, and anything somebody says went wrong. */
-export async function loadOrderChecks(db: Db): Promise<OrderCheck[]> {
+/** Orders where somebody says the buyer didn't get it: a refund, another mount, or overruling is up to us. */
+export async function loadOrderChecks(db: Db, now = new Date()): Promise<OrderCheck[]> {
   const [orders, hosts] = await Promise.all([
-    db.from("orders").select(`${LIVE}, host_id, created_at`).neq("status", "cancelled").order("created_at", { ascending: true }),
+    db.from("orders").select(`${LIVE}, host_id`).neq("status", "cancelled").order("created_at", { ascending: true }),
     db.from("hosts").select("id, discount_code"),
   ]);
   if (orders.error) throw orders.error;
@@ -184,8 +184,8 @@ export async function loadOrderChecks(db: Db): Promise<OrderCheck[]> {
       units: o.units,
       rep: hosts.data?.find((h) => h.id === o.host_id)?.discount_code ?? null,
       shipping: o.shipping,
-      state: settle(o).state,
+      state: settle(o, now).state,
       ordered: shopDate(new Date(o.created_at)),
     }))
-    .filter((o) => ["buyer_no", "disputed", "rep_no", "rep_only"].includes(o.state) || (o.state === "waiting" && o.shipping === "alone" && !!o.rep));
+    .filter((o) => ["buyer_no", "us", "rep_no"].includes(o.state));
 }

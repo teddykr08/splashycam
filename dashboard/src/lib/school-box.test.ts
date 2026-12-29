@@ -106,9 +106,8 @@ describe("a school box, start to finish", () => {
     Object.assign(tables.boxes[0], { status: "shipped", delivered_at: "2027-01-10T00:00:00Z" });
     for (const o of tables.orders) Object.assign(o, { buyer_response: "none", created_at: "2027-01-01T20:00:00Z" });
     const [a, b, c] = tables.orders;
-    a.handed_off_at = "2027-01-10T01:00:00Z"; // code
-    Object.assign(b, { handed_off_at: "2027-01-10T01:00:00Z", flag: "no_code" }); // rep's word
-    expect((await loadBoxes(db))[0].orders.map((o) => o.state)).toEqual(["code", "rep_only", "waiting"]);
+    a.handed_off_at = b.handed_off_at = "2027-01-10T01:00:00Z"; // the rep marked them
+    expect((await loadBoxes(db))[0].orders.map((o) => o.state)).toEqual(["yes", "yes", "waiting"]);
     b.buyer_response = "no";
     c.flag = "not_given";
     expect(await loadBoxes(db)).toEqual([]);

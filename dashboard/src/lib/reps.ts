@@ -170,6 +170,7 @@ export interface RepOrder {
   handed_off_at: string | null;
   buyer_response: string;
   flag: string | null;
+  created_at: string;
 }
 export interface RepPayout {
   host_id: string;
@@ -192,13 +193,13 @@ export interface RepRow extends RepHost {
 }
 
 /** One row per rep. Cancelled orders don't count. Orders made before attribution existed count as link. */
-export function buildRepRows(hosts: RepHost[], orders: RepOrder[], payouts: RepPayout[]): RepRow[] {
+export function buildRepRows(hosts: RepHost[], orders: RepOrder[], payouts: RepPayout[], now = new Date()): RepRow[] {
   return hosts.map((h) => {
     const mine = orders.filter((o) => o.host_id === h.id && o.status !== "cancelled");
     const units = mine.reduce((n, o) => n + o.units, 0);
     const cut = (list: RepOrder[]) => list.reduce((n, o) => n + o.units * HOST_CUT_CENTS[o.shipping], 0);
-    const owedCents = cut(mine.filter((o) => settle(o).owed));
-    const pendingCents = cut(mine.filter((o) => !settle(o).owed));
+    const owedCents = cut(mine.filter((o) => settle(o, now).owed));
+    const pendingCents = cut(mine.filter((o) => !settle(o, now).owed));
     const paidCents = payouts.filter((p) => p.host_id === h.id).reduce((n, p) => n + p.amount_cents, 0);
     return {
       ...h,
@@ -219,7 +220,7 @@ export async function loadRepRows(db: Db): Promise<RepRow[]> {
       .from("hosts")
       .select("id, discount_code, slug, slug_custom, instagram, shopify_discount_id, link_visits, school, boxes_enabled, ship_to")
       .order("created_at", { ascending: false }),
-    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at, buyer_response, flag").not("host_id", "is", null),
+    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at, buyer_response, flag, created_at").not("host_id", "is", null),
     db.from("payouts").select("host_id, amount_cents"),
   ]);
   for (const r of [hosts, orders, payouts]) if (r.error) throw r.error;
@@ -235,7 +236,7 @@ export async function loadRepRows(db: Db): Promise<RepRow[]> {
  */
 export async function recordPayout(db: Db, hostId: string, now: Date): Promise<{ paidCents: number }> {
   const [orders, payouts] = await Promise.all([
-    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at, buyer_response, flag").eq("host_id", hostId),
+    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at, buyer_response, flag, created_at").eq("host_id", hostId),
     db.from("payouts").select("id, host_id, amount_cents, week_start").eq("host_id", hostId),
   ]);
   if (orders.error) throw orders.error;

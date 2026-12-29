@@ -2,7 +2,8 @@
  * What a buyer sees on their order page (/o/[key]). Pure, tested in
  * buyer-view.test.ts.
  */
-import { boxState, shopDate, soloShipDate, type BuyerResponse, type Shipping } from "./rules";
+import { daysAfter, MAIL_ASK_DAYS, MAIL_COUNT_DAYS } from "./settle";
+import { boxState, shopDate, soloShipDate, type Shipping } from "./rules";
 
 export interface BuyerOrderRow {
   id: string;
@@ -10,7 +11,6 @@ export interface BuyerOrderRow {
   units: number;
   shipping: Shipping;
   status: string;
-  pickup_code: string | null;
   handed_off_at: string | null;
   buyer_response: string;
   shipped_at: string | null;
@@ -30,7 +30,7 @@ export type BuyerStage =
   | "box_filling" // box still collecting orders
   | "box_on_the_way" // box shipped to the host
   | "at_host" // box arrived, ready for pickup
-  | "handed_off" // host typed their code
+  | "handed_off" // the rep marked them
   | "solo_preparing" // ship-to-me, not shipped yet
   | "solo_shipped";
 
@@ -40,15 +40,16 @@ export interface BuyerView {
   units: number;
   shipping: Shipping;
   stage: BuyerStage;
-  pickupCode: string | null;
   /** Box filling: when it closes and ships (ISO), once it's full. Solo preparing: the ship date (YYYY-MM-DD). */
   shipsBy: string | null;
-  /** Show the "got it?" yes/no buttons. */
+  /** Mailed orders: when it counts as delivered unless they say no (ISO). */
+  countsOn: string | null;
+  /** Show yes / no. Before that there's nothing to say no to. */
   canConfirm: boolean;
-  response: BuyerResponse;
+  /** Starts as yes. */
+  response: "yes" | "no";
 }
 
-const asResponse = (s: string): BuyerResponse => (s === "yes" || s === "no" ? s : "none");
 const firstName = (name: string | null | undefined) => (name ?? "").trim().split(/\s+/)[0] || null;
 
 export function buildBuyerView(
@@ -82,10 +83,9 @@ export function buildBuyerView(
     units: order.units,
     shipping: order.shipping,
     stage,
-    // Not before it ships, so nobody can collect codes early. Gone once it's used.
-    pickupCode: order.shipping === "box" && (stage === "box_on_the_way" || stage === "at_host") && order.buyer_response !== "yes" ? order.pickup_code : null,
     shipsBy,
-    canConfirm: stage === "at_host" || stage === "handed_off" || stage === "solo_shipped",
-    response: asResponse(order.buyer_response),
+    countsOn: order.shipping === "alone" ? daysAfter(order.created_at, MAIL_COUNT_DAYS).toISOString() : null,
+    canConfirm: stage === "handed_off" || (stage === "solo_shipped" && now >= daysAfter(order.created_at, MAIL_ASK_DAYS)),
+    response: order.buyer_response === "no" ? "no" : "yes",
   };
 }
