@@ -26,7 +26,7 @@ const FAQ: { q: string; a: string }[] = [
     q: "what do i actually do?",
     a: "share your link with your players however you want (story, post, group chat). how much you share is up to you.",
   },
-  { q: "how do i get paid?", a: "you get 12.5% of every one sold through your code or link. your dashboard shows what you've earned." },
+  { q: "how do i get paid?", a: "you get 12.5% of every one sold through your code or link. your page shows what you've earned, and we send it on venmo every week. you have to be 18 to get paid, so if you're not, team up with a friend who is." },
   {
     q: "what's a school box?",
     a: "your players pay $14.99 instead of $19.99 and you earn $5 each instead of $2.50. once 3 people are in, we ship them all to you in one box, free, and you hand them out. make your code first, then DM us and we'll turn it on.",

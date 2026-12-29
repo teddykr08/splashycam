@@ -85,7 +85,7 @@ export function Footer() {
         <a href="/support">app support</a>
         <span aria-hidden="true">·</span>
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- standalone HTML route handler */}
-        <a href="/privacy">app privacy</a>
+        <a href="/privacy">privacy</a>
       </nav>
       <p className="sc-footer__copy">&copy; 2026 Splashy Cam</p>
     </footer>

@@ -82,7 +82,7 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
               <p className="sc-text">get 60 points in 30 seconds and win 10% off.</p>
               <ScopeGame src={game} poster="/play/poster.webp" />
               <p className="sc-text sc-try__app">
-                <strong>free iPhone app coming soon.</strong> line up your shot in scope or film handheld. review your host’s camera settings before you accept. no account needed.
+                <strong>free iPhone app coming soon.</strong> line up your shot in scope or film handheld. no account needed.
               </p>
             </div>
           </section>

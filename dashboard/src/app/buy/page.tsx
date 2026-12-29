@@ -33,13 +33,21 @@ export default function BuyPage({ searchParams }: PageProps<"/buy">) {
                 <BuyPanel searchParams={searchParams} />
               </Suspense>
             </div>
-            <Questions />
+            <Suspense fallback={<Questions order />}>
+              <BuyQuestions searchParams={searchParams} />
+            </Suspense>
           </div>
         </section>
       </main>
       <Footer />
     </>
   );
+}
+
+async function BuyQuestions({ searchParams }: { searchParams: PageProps<"/buy">["searchParams"] }) {
+  const params = await searchParams;
+  const { visit } = await getStorefront(firstParam(params.host), firstParam(params.code));
+  return <Questions order box={visit.box !== null} />;
 }
 
 async function BuyPanel({ searchParams }: { searchParams: PageProps<"/buy">["searchParams"] }) {
