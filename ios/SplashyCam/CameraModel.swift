@@ -199,6 +199,7 @@ final class CameraModel: ObservableObject {
     func refreshRecent() {
         do {
             recent = try RecentClips.shared.list(protecting: clip)
+            if let item = recovered, !recent.contains(where: { $0.id == item.id }) { recovered = nil }
             recentError = ""
         } catch { recentError = error.localizedDescription }
     }

@@ -2,9 +2,23 @@
 
 Open **SplashyCam.xcodeproj** in Xcode 16 or newer. This SwiftUI app targets iOS 17 and later, with no packages, service accounts or backend. The native app is independent of the older Expo app. The bundle identifier starts at `txt.teddy.splashycam` to match that draft.
 
-## Release checks · build 10
+## Release checks
 
-Feature work is frozen. Limit changes to release fixes, tests and documentation. The [privacy policy](https://www.splashycam.shop/privacy) and [support page](https://www.splashycam.shop/support) ship from the dashboard on main.
+Keep the release branch on `native-ios`. Increase both CURRENT_PROJECT_VERSION values with each build. Commit the change, push it, and run `ios/Tests/release.sh` from the repository root before every TestFlight or App Store upload. Stop on any failure. Archive only the tested commit. Before submitting an existing archive, run the checks again and verify its version, build and commit match.
+
+The script requires Xcode with an iOS simulator runtime and uses a disposable simulator. It checks both modes across process restarts, compares Scope and Handheld recording screens in portrait and landscape, compares frames from exported movies, and terminates a running writer before reopening twice to verify recovery and Photos delivery. The Xcode archive phase requires a matching local test receipt. Organizer uploads of preexisting archives do not run Xcode build phases.
+
+### Physical iPhone sign-off
+
+Use a consenting tester. Check the version, build and mode at the bottom of Mods. Enable End on me and select a distinctive look in Advanced. Keep the optional clean copy off for the single-copy test. Allow Photos additions. Record at least ten seconds with sound and change zoom midway. Repeat separately for each interruption.
+
+1. Call the recording iPhone from another phone and answer.
+2. Lock the recording iPhone, wait, then unlock.
+3. Open the app switcher during capture, swipe the app away, then relaunch.
+
+For each run, check the saved message, open the clip, verify audio, duration, zoom, HUD, look and absence of a selfie ending. Confirm one original in Recent clips and one matching Photos video. Relaunch twice to check for duplicates. Repeat with Photos access initially denied, then grant it and reopen. Verify settings and mode after a device restart and an in-place update. A forced termination can lose unflushed samples. With add-only Photos access, an interrupted import with no completion callback must be checked in Photos before creating a new copy.
+
+### Camera regression checks
 
 On a fresh install, Raise to Record, both cameras and End on me start off. AUTO indicates that lowering and lifting can start video and sound. + SELFIE indicates that stopping manually can start the front-camera ending. A host code can request both cameras in both modes and a separate selfie ending. It cannot enable Raise to Record.
 

@@ -284,6 +284,7 @@ struct CameraScreen: View {
             }
             if args.contains("-demo") {
                 demo = true
+                if args.contains("-compare") { model.agreement = nil }
                 options = Options()
                 if args.contains("-activeExtras") {
                     options.look = .night
@@ -836,7 +837,7 @@ struct CameraScreen: View {
         let current = demo ? 1 : base * model.factor
         let hasUltra = Capture.available.contains { $0.deviceType == Capture.ultraType }
         let stops = ([CGFloat(0.5),1,2] + [Capture.teleZoom].compactMap { $0 }).filter {
-            ($0 != 0.5 || hasUltra || demo) && (!recording || $0 >= base) && $0 <= maximum + 0.001
+            ($0 != 0.5 || hasUltra || demo) && $0 <= maximum + 0.001
         }
         let isPreset = stops.contains { abs($0 - current) < 0.005 }
         let columns = Array(repeating: GridItem(.fixed(44), spacing: 1), count: compact ? 2 : max(1, stops.count))
@@ -853,19 +854,21 @@ struct CameraScreen: View {
                         .overlay { if active { Circle().strokeBorder(Color.navy, lineWidth: 2) } }
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
+                .disabled(recording && value < base)
+                .opacity(recording && value < base ? 0.45 : 1)
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }.frame(width: CGFloat(columns.count * 45 - 1)).padding(4)
             .sticker(RoundedRectangle(cornerRadius: 26), fill: .cream)
-            .overlay(alignment: sideways && recording && !scoped ? .leading : .top) {
+            .overlay(alignment: sideways && !scoped ? .leading : .top) {
                 if !isPreset && !scoped {
                     Text(String(format: "%.2f×", current))
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color.cream).padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.navy, in: Capsule())
                         .fixedSize()
-                        .offset(x: sideways && recording && !scoped ? -72 : 0,
-                                y: sideways && recording && !scoped ? 0 : -23)
+                        .offset(x: sideways && !scoped ? -72 : 0,
+                                y: sideways && !scoped ? 0 : -23)
                         .allowsHitTesting(false)
                 }
             }

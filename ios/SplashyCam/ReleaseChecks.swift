@@ -77,7 +77,13 @@ import UIKit
         else { throw Failure("Lost interrupted recording or metadata") }
         let old = try? item.delivery.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         if CommandLine.arguments.contains("-retry") && old == nil { throw Failure("Missing receipt") }
-        await model.deliver(item)
+        for _ in 0..<100 where !model.sceneReady { try await Task.sleep(for: .milliseconds(50)) }
+        model.resumeDeliveries()
+        guard model.recovered?.id == item.id else { throw Failure("Missing recovery prompt") }
+        for _ in 0..<1200 {
+            if model.deliveryMessages[item.url] != nil && !model.delivering.contains(item.url) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
         let new = try item.delivery.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         guard item.status == "saved", old == nil || old == new else { throw Failure("Duplicate or missing import") }
         result("PASS interruption")
