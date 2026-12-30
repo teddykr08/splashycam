@@ -108,7 +108,8 @@
             alwaysOutOfDate = 1;
             buildActionMask = 2147483647;
             files = ();
-            inputPaths = ("$(SRCROOT)/SplashyCam", "$(SRCROOT)/Tests", "$(SRCROOT)/SplashyCam.xcodeproj/project.pbxproj", "$(SRCROOT)/Launch.plist", "$(HOME)/Library/Caches/SplashyCam-release");
+            inputFileListPaths = ("$(SRCROOT)/Tests/ReleaseInputs.xcfilelist");
+            inputPaths = ("$(SRCROOT)/SplashyCam.xcodeproj/project.pbxproj", "$(SRCROOT)/Launch.plist", "$(HOME)/Library/Caches/SplashyCam-release");
             name = "Check release tests";
             outputPaths = ();
             runOnlyForDeploymentPostprocessing = 1;
@@ -224,7 +225,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = TV89GPX2KS;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Launch.plist;
@@ -250,7 +251,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = TV89GPX2KS;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Launch.plist;

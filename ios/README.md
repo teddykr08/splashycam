@@ -6,6 +6,8 @@ Open **SplashyCam.xcodeproj** in Xcode 16 or newer. This SwiftUI app targets iOS
 
 Keep the release branch on `native-ios`. Increase both CURRENT_PROJECT_VERSION values with each build. Commit the change, push it, and run `ios/Tests/release.sh` from the repository root before every TestFlight or App Store upload. Stop on any failure. Archive only the tested commit. Before submitting an existing archive, run the checks again and verify its version, build and commit match.
 
+When adding or removing source files, resources or tests, update `Tests/ReleaseInputs.xcfilelist` so the sandboxed archive step can check every file.
+
 The script requires Xcode with an iOS simulator runtime and uses a disposable simulator. It checks both modes across process restarts, compares Scope and Handheld recording screens in portrait and landscape, compares frames from exported movies, and terminates a running writer before reopening twice to verify recovery and Photos delivery. The Xcode archive phase requires a matching local test receipt. Organizer uploads of preexisting archives do not run Xcode build phases.
 
 ### Physical iPhone sign-off
