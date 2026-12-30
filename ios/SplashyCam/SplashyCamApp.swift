@@ -84,7 +84,6 @@ struct CameraChoice<Actions: View>: View {
 struct CameraScreen: View {
     @StateObject private var model = CameraModel()
     @State private var options = Options.load()
-    @AppStorage(Options.advancedKey) private var advanced = false
     @AppStorage("SplashyCam.setupComplete") private var setupComplete = false
     @AppStorage("SplashyCam.hostWelcomeSeen") private var hostWelcomeSeen = false
     @State private var attaching = false
@@ -507,8 +506,7 @@ struct CameraScreen: View {
     private func fullScreenCamera(_ safe: EdgeInsets) -> some View {
         ZStack {
             if let rear = model.camera?.rearFeed ?? model.transitionFeed ?? demoRear {
-                if advanced { livePreview(rear, safe: safe) }
-                else { Viewfinder(feed: rear, turn: model.turn).overlay { mark } }
+                livePreview(rear, safe: safe)
             } else if demo {
                 DemoScene().overlay { mark }
             } else {
@@ -568,7 +566,7 @@ struct CameraScreen: View {
         .padding(.horizontal, 12).padding(.vertical, recording || unsupportedPair ? 7 : 0)
         .background(Color.cream, in: Capsule()).foregroundStyle(Color.warning)
         .frame(maxHeight: .infinity, alignment: .top)
-        .padding(.top, safe.top + (sideways ? 49 : advanced ? 100 : 68))
+        .padding(.top, safe.top + (sideways ? 49 : 100))
         .padding(.horizontal, sideways ? 124 : 16)
     }
 
@@ -606,13 +604,13 @@ struct CameraScreen: View {
                     modsButton.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .padding(18).padding(safe)
                 } else {
-                    if scoped && (advanced || model.zeroing) {
+                    if scoped || model.zeroing {
                         scopeCanvas(safe)
                     } else {
                         fullScreenCamera(safe)
                     }
                     if !model.zeroing && (recording || canEdit) {
-                        let panel = advanced && scoped && sideways
+                        let panel = scoped && sideways
                         GeometryReader { geo in
                             liveHUD
                                 .padding(panel ? EdgeInsets() : hudInsets)
@@ -815,7 +813,7 @@ struct CameraScreen: View {
         }.frame(width: CGFloat(columns.count * 45 - 1)).padding(4)
             .sticker(RoundedRectangle(cornerRadius: 26), fill: .cream)
             .overlay(alignment: sideways && recording && !scoped ? .leading : .top) {
-                if !isPreset && (!advanced || !scoped) {
+                if !isPreset && !scoped {
                     Text(String(format: "%.2f×", current))
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color.cream).padding(.horizontal, 8).padding(.vertical, 3)

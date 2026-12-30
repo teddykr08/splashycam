@@ -172,6 +172,10 @@ struct Mods: View {
                     case .display: displaySettings
                     }
                     HelpFooter().frame(maxWidth: .infinity)
+                    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+                    let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+                    Text("Version \(version) · Build \(build) · \(advanced ? "Advanced" : "Basic")")
+                        .font(.brandDetail).frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
             }.scrollDismissesKeyboard(.interactively).id(advanced ? page.rawValue : "Basic")
@@ -402,7 +406,7 @@ struct ClipOptions: View {
             if let front {
                 option(.both, front)
                 // Advanced Edit already offers all four illustrated layouts.
-                if front.wrappedValue && (editing ? !advanced : advanced) {
+                if front.wrappedValue && !editing && advanced {
                     SplashSegments("Front camera layout", selection: layout,
                                    [(.bubble, "Bubble"), (.split, "Split")])
                         .padding(.bottom, 12)
@@ -422,11 +426,11 @@ struct ClipOptions: View {
             }
             Divider()
             option(.clean, $options.saveCleanCopy)
-            if scoped || editing || host?[.crosshair] == true {
+            if scoped || (advanced && editing) || host?[.crosshair] == true {
                 Divider()
                 option(.crosshair, $options.decoration)
             }
-            if advanced || options.look != .none {
+            if advanced {
                 Divider()
                 HStack {
                     Text("Filter")

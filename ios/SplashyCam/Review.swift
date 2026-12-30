@@ -324,7 +324,11 @@ struct Review: View {
 
     private var editorPanel: some View {
         VStack(spacing: 7) {
-            header
+            if advanced { header }
+            else {
+                Button("more in advanced") { advanced = true }
+                    .font(.brandLabel).frame(minHeight: 44)
+            }
             ScrollView { editorContents }
                 .scrollDismissesKeyboard(.interactively)
                 .scrollBounceBehavior(.basedOnSize)
@@ -339,8 +343,11 @@ struct Review: View {
     private var editorContents: some View {
         VStack(spacing: 10) {
             notices
-            if showingLayout { layouts } else {
-                if !advanced { formatPicker }
+            if !advanced {
+                formatPicker
+                trim
+                layouts
+            } else if showingLayout { layouts } else {
                 trim
             }
         }
