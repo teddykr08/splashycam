@@ -371,21 +371,9 @@ struct CameraScreen: View {
 
     private var scoped: Bool { options.scope && model.state != .unavailable }
 
-    @ViewBuilder private var stripFace: some View {
-        if !model.zeroing, let front {
-            let diameter: CGFloat = sideways ? 60 : 32
-            Viewfinder(feed: front, turn: model.turn)
-                .frame(width: diameter, height: diameter).clipShape(Circle())
-                .overlay(Circle().strokeBorder(Color.cream, lineWidth: 2))
-                .allowsHitTesting(false)
-        } else if model.frontPaused {
-            Image(systemName: "video.slash").accessibilityLabel("Front camera paused")
-        }
-    }
-
     @ViewBuilder private var scopeGuide: some View {
-        if scoped && sideways && !model.zeroing && (canEdit || recording) {
-            let split = front != nil && options.frontLayout == .split
+        if scoped && sideways && !model.zeroing && options.exportFull != true && options.exportWide != true && (canEdit || recording) {
+            let split = front != nil && (options.exportLayout?.split ?? (options.frontLayout == .split))
             let source = model.scopeWindow
             GeometryReader { geo in
                 let size = geo.size
@@ -393,16 +381,12 @@ struct CameraScreen: View {
                 let bounds = CGRect(origin: .zero, size: size)
                 let gate = ScopeGuide.rect(view: size, window: source, wide: false, split: split)
                 if gate != bounds {
-                    Path { path in
-                        path.addRect(bounds)
-                        path.addRect(gate)
-                    }.fill(.black.opacity(0.29), style: FillStyle(eoFill: true))
                     Path(gate).stroke(Color.cream.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
                 }
                 Text("9:16")
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
                     .foregroundStyle(Color.cream).padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(Color.navy.opacity(0.8), in: Capsule())
+                    .shadow(color: .black, radius: 1, y: 1)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 8)
             }.allowsHitTesting(false)
         }
@@ -412,40 +396,9 @@ struct CameraScreen: View {
         Button { model.settings = true } label: {
             Label("Mods", systemImage: "gearshape.fill").font(.headlineBrand(17))
                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                .foregroundStyle(Color.navy).padding(.horizontal, 14).frame(height: 48)
-                .sticker(Capsule(), fill: .cream)
-        }.disabled(!canEdit && model.state != .unavailable).opacity(recording ? 0.6 : 1)
-    }
-
-    private func panel(left: Bool, inset: CGFloat) -> some View {
-        Group {
-            if model.zeroing || left != (options.leftHanded == true) {
-                VStack(spacing: 12) {
-                    stripFace
-                    captureStatus
-                }
-            } else {
-                VStack(spacing: 0) {
-                    Group {
-                        if options.zoom {
-                            ViewThatFits(in: .horizontal) {
-                                zoomPill.fixedSize()
-                                zoomButtons(compact: true).fixedSize()
-                            }
-                        } else { Spacer() }
-                    }.frame(maxHeight: .infinity)
-                    if model.state == .finishing {
-                        Color.clear.frame(height: 86)
-                    } else { shutter }
-                    modsButton.frame(maxHeight: .infinity)
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(left ? .leading : .trailing, inset)
-        .background(Color.navy)
-        .clipped()
+                .foregroundStyle(Color.cream).padding(.horizontal, 12).frame(height: 48)
+                .contentShape(Rectangle()).shadow(color: .black, radius: 1, y: 1)
+        }.disabled(!canEdit && model.state != .unavailable)
     }
 
     private var calibration: some View {
@@ -500,53 +453,22 @@ struct CameraScreen: View {
         }
     }
 
-    private func scopeCanvas(_ safe: EdgeInsets) -> some View {
+    // Preserve the tap-to-zero viewport and its sensor mapping.
+    private func calibrationCanvas(_ safe: EdgeInsets) -> some View {
         GeometryReader { geo in
-            let strip = geo.size.width / 4
-            // Equal bands keep the scope centred even with asymmetric safe areas.
-            let footer = geo.size.width * (1920 - Plan.statsCard.minY) / 1080
             let band = sideways ? 0 : max(geo.size.height * 0.10, safe.top + 34, safe.bottom + 48)
-            ZStack(alignment: .top) {
-                if sideways {
-                    HStack(spacing: 0) {
-                        panel(left: true, inset: safe.leading).frame(width: strip)
-                        Spacer()
-                        panel(left: false, inset: safe.trailing).frame(width: strip)
-                    }
-                } else {
-                    Color.navy
+            ZStack {
+                Color.black
+                if let rear = model.camera?.rearFeed ?? model.transitionFeed ?? demoRear {
+                    livePreview(rear, safe: EdgeInsets())
+                } else if demo {
+                    DemoScene().overlay { mark }
                 }
-                ZStack {
-                    Color.black
-                    if let rear = model.camera?.rearFeed ?? model.transitionFeed ?? demoRear {
-                        livePreview(rear, safe: EdgeInsets())
-                    } else if demo {
-                        DemoScene().overlay { mark }
-                    }
-                    scopeGuide
-                    if model.zeroing && model.state == .idle {
-                        calibration
-                    } else if !sideways && !model.zeroing && model.state != .finishing {
-                        VStack(spacing: 16) {
-                            Spacer()
-                            if options.zoom { zoomPill }
-                            ZStack {
-                                shutter
-                                modsButton.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16)
-                            }
-                        }.padding(.bottom, max(26, safe.bottom + footer + 6 - band))
-                    }
-                }
-                .frame(width: sideways ? strip * 2 : geo.size.width, height: geo.size.height - 2 * band)
-                .clipped().padding(.top, band)
-                if !sideways {
-                    // Draw over the feed where a tall safe inset leaves a shallow top band.
-                    stripFace.padding(.top, safe.top + 33)
-                }
-            }.frame(width: geo.size.width, height: geo.size.height)
-        }
-        .allowsHitTesting(!startingCamera && model.state != .finishing)
-        .background(HardwareButtons(enabled: model.enabled && options.volume) { model.toggle() })
+                if model.state == .idle { calibration }
+            }
+            .frame(width: sideways ? geo.size.width / 2 : geo.size.width, height: geo.size.height - 2 * band)
+            .clipped().position(x: geo.size.width / 2, y: geo.size.height / 2)
+        }.background(Color.navy)
     }
 
     private func fullScreenCamera(_ safe: EdgeInsets) -> some View {
@@ -564,18 +486,13 @@ struct CameraScreen: View {
                     if sideways {
                         let left = options.leftHanded == true && scoped
                         VStack(spacing: 9) {
-                            if options.zoom && !left { zoomButtons(compact: false) }
+                            if options.zoom { zoomPill }
                             shutter
                             modsButton
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity,
                                alignment: left ? .leading : .trailing)
-                        .padding(.horizontal, 14).padding(safe).offset(y: left ? 0 : -20)
-                        if left && options.zoom {
-                            zoomButtons(compact: false)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                                .padding(.horizontal, 14).padding(safe)
-                        }
+                        .padding(.horizontal, 14).padding(safe).offset(y: -12)
                     } else {
                         let footer = geo.size.width * (1920 - Plan.statsCard.minY) / 1080
                         VStack(spacing: 14) {
@@ -650,24 +567,17 @@ struct CameraScreen: View {
                     modsButton.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .padding(18).padding(safe)
                 } else {
-                    if scoped || model.zeroing {
-                        scopeCanvas(safe)
+                    if model.zeroing {
+                        calibrationCanvas(safe)
                     } else {
                         fullScreenCamera(safe)
                     }
                     if !model.zeroing && (recording || canEdit) {
-                        let panel = scoped && sideways
-                        GeometryReader { geo in
-                            liveHUD
-                                .padding(panel ? EdgeInsets() : hudInsets)
-                                .padding(.horizontal, panel ? geo.size.width / 4 : 0)
-                        }.allowsHitTesting(false)
-                        if !panel {
-                            captureStatus
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                                .padding(.top, sideways && scoped ? 36 : 3)
-                                .padding(hudInsets).allowsHitTesting(false)
-                        }
+                        liveHUD.padding(hudInsets).allowsHitTesting(false)
+                        captureStatus
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .padding(.top, sideways && scoped ? 32 : 3)
+                            .padding(hudInsets).allowsHitTesting(false)
                     }
                 }
                 if (model.frontPaused || unsupportedPair) && !model.zeroing && (model.state == .idle || recording) {
@@ -710,13 +620,12 @@ struct CameraScreen: View {
                 }
             }
             .overlay { mark }
-            .overlay(alignment: sideways ? .leading : .topTrailing) {
-                if !scoped && face == .bubble && !model.zeroing, let front {
+            .overlay(alignment: sideways ? (scoped && options.leftHanded == true ? .trailing : .leading) : .topTrailing) {
+                if (scoped || face == .bubble) && !model.zeroing, let front {
                     Viewfinder(feed: front, turn: model.turn)
                         .frame(width: 92, height: 92).clipShape(Circle())
                         .overlay(Circle().strokeBorder(Color.cream, lineWidth: 3))
-                        .padding(.leading, sideways ? max(safe.leading, safe.trailing) + 48 : 0)
-                        .padding(.trailing, sideways ? 0 : safe.trailing + 18)
+                        .padding(.horizontal, sideways ? max(safe.leading, safe.trailing) + 48 : safe.trailing + 18)
                         .padding(.top, sideways ? 0 : safe.top + 100)
                         .allowsHitTesting(false)
                 }
@@ -789,7 +698,7 @@ struct CameraScreen: View {
                 if options.endOnMe { Text("+ SELFIE").accessibilityLabel("Selfie after manual stop") }
             }
             .font(.system(size: 13, weight: .bold, design: .monospaced))
-            .foregroundStyle(Color.cream).padding(6).background(Color.navy.opacity(0.9), in: Capsule())
+            .foregroundStyle(Color.cream).padding(6).shadow(color: .black, radius: 1, y: 1)
         }
     }
 
@@ -797,10 +706,10 @@ struct CameraScreen: View {
         let active = recording
         let take = active && !demo ? model.info : Take(
             dual: front != nil, turn: model.turn, date: demo ? Date(timeIntervalSince1970: 1_800_000_000) : .now,
-            zoom: (model.camera?.base ?? 1) * model.factor, targetName: model.targetName)
+            zoom: (model.camera?.base ?? 1) * model.factor, targetName: options.recordingTarget(model.targetName, host: model.host))
         let appearance = take.appearance ?? options.recordingAppearance(host: model.host)
         let plan = Plan(take: take, options: appearance, layout: take.initialLayout, cut: Cut())
-        let target = plan.targetLabel()
+        let target = plan.targetLabel(transparent: true)
         return TimelineView(.periodic(from: .now, by: active && appearance.timer ? 0.1 : 1)) { tick in
             let elapsed = active ? (demo ? 7 : max(0, tick.date.timeIntervalSince(take.date))) : 0
             Canvas { graphics, size in
@@ -848,10 +757,9 @@ struct CameraScreen: View {
                     Text(String(format: "%g×", value))
                         .font(.headlineBrand(16)).lineLimit(1).minimumScaleFactor(0.65)
                         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                        .foregroundStyle(Color.navy)
+                        .foregroundStyle(Color.cream)
                         .frame(width: 40,height: 40)
-                        .background(active ? Color.sky : .clear, in: Circle())
-                        .overlay { if active { Circle().strokeBorder(Color.navy, lineWidth: 2) } }
+                        .overlay { if active { Circle().strokeBorder(Color.sky, lineWidth: 3) } }
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .disabled(recording && value < base)
@@ -859,13 +767,13 @@ struct CameraScreen: View {
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }.frame(width: CGFloat(columns.count * 45 - 1)).padding(4)
-            .sticker(RoundedRectangle(cornerRadius: 26), fill: .cream)
+            .shadow(color: .black, radius: 1, y: 1)
             .overlay(alignment: sideways && !scoped ? .leading : .top) {
                 if !isPreset && !scoped {
                     Text(String(format: "%.2f×", current))
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color.cream).padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Color.navy, in: Capsule())
+                        .shadow(color: .black, radius: 1, y: 1)
                         .fixedSize()
                         .offset(x: sideways && !scoped ? -72 : 0,
                                 y: sideways && !scoped ? 0 : -23)
@@ -874,8 +782,8 @@ struct CameraScreen: View {
             }
     }
     var shutter: some View {
-        Circle().fill(Color.cream).frame(width: 86, height: 86)
-            .sticker(Circle(), fill: .cream, depth: 4, line: 3)
+        Circle().strokeBorder(Color.cream, lineWidth: 5).frame(width: 86, height: 86)
+            .shadow(color: .black, radius: 1, y: 1).contentShape(Circle())
             .overlay {
                 RoundedRectangle(cornerRadius: recording ? 10 : 33)
                     .fill(Color.red)

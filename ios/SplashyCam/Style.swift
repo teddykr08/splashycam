@@ -110,6 +110,9 @@ struct Options: Codable, Equatable {
     }
     static let advancedKey = "advancedEditing"
 
+    var exportWide: Bool?
+    var exportFull: Bool?
+    var exportLayout: Layout?
     var askForTarget: Bool?
     var filmMeToo: Bool?
     var scopeLayout: Face?
@@ -150,6 +153,9 @@ struct Options: Codable, Equatable {
     // Only store rendering preferences with the movie. Calibration lives in ScopeRecording.
     var clipAppearance: Options {
         var result = Options()
+        result.exportWide = exportWide
+        result.exportFull = exportFull
+        result.exportLayout = exportLayout
         result.askForTarget = askForTarget
         result.extraCopy = extraCopy
         result.face = face
@@ -165,7 +171,12 @@ struct Options: Codable, Equatable {
     }
 
     func showsCrosshair(host: HostRules?) -> Bool {
-        decoration && (scope || host?[.crosshair] == true)
+        decoration && (scope || host?.sets(.crosshair) == true)
+    }
+
+    func recordingTarget(_ name: String, host: HostRules?) -> String? {
+        if host?.choice(.target) == false && askForTarget != true { return nil }
+        return name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func recordingAppearance(host: HostRules?) -> Options {

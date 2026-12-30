@@ -426,11 +426,11 @@ struct ClipOptions: View {
             }
             Divider()
             option(.clean, $options.saveCleanCopy)
-            if scoped || (advanced && editing) || host?[.crosshair] == true {
+            if scoped || editing || host?.sets(.crosshair) == true {
                 Divider()
                 option(.crosshair, $options.decoration)
             }
-            if advanced {
+            if advanced || editing || host?.filter != nil {
                 Divider()
                 HStack {
                     Text("Filter")
@@ -467,7 +467,7 @@ struct ClipOptions: View {
                 }
             }.padding(.horizontal, 12).frame(minHeight: 44)
                 .background(Color.navy.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-            if host?[.target] == true || options.askForTarget == true {
+            if host?.sets(.target) == true || options.askForTarget == true {
                 Toggle("Ask when saving", isOn: Binding(get: { options.askForTarget == true },
                                                        set: { options.askForTarget = $0 }))
                 if host?.changed(.target, in: options) == true { HostNote() }

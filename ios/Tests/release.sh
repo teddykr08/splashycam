@@ -57,6 +57,7 @@ run() {
     done
     echo "Timed out waiting for $*"; exit 1
 }
+run -checkMovie -checkHostSave
 for mode in basic advanced; do
     flag=''
     if [[ $mode == advanced ]]; then flag=-expectAdvanced; fi

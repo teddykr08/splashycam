@@ -65,6 +65,45 @@ enum Smoke {
             guard take.initialLayout == .reaction, defaults.showTimestamp, defaults.frontLayout == .split
             else { throw Failure("Edits leaked into defaults") }
         }
+        let scope = ScopeRecording(sight: Sight(x: 0, y: 0), field: 90, zoom: 1)
+        guard Take(scope: scope, fillOverride: true).initialFull,
+              !Take(scope: scope).initialFull, Take().initialFull else { throw Failure("Full migration") }
+        for layout in HostRules.layouts {
+            for look in HostRules.filters {
+                for wide in HostRules.flags {
+                    for full in HostRules.flags {
+                        var draft = HostRules()
+                        draft.layout = layout
+                        draft.filter = look
+                        draft.wide = wide
+                        draft.full = full
+                        draft.choose(.both, false)
+                        draft.choose(.date, true)
+                        draft.choose(.target, false)
+                        guard let rules = HostRules(draft.code.lowercased()), rules == draft,
+                              rules.code.count == 6 else { throw Failure("Host format round trip") }
+                        var player = Options()
+                        player.look = .night
+                        player.saveCleanCopy = true
+                        let agreement = HostAgreement(rules, before: player)
+                        rules.apply(to: &player)
+                        let appearance = player.recordingAppearance(host: rules)
+                        let take = Take(scope: scope, appearance: appearance)
+                        let saved = try JSONDecoder().decode(Take.self, from: JSONEncoder().encode(take))
+                        let expected = layout == .bubble || layout == .reaction ? Layout.clean : layout ?? .stats
+                        guard !rules.differs(from: player), saved.initialLayout == expected,
+                              saved.initialFull == (full ?? false), saved.appearance?.exportWide == wide,
+                              saved.appearance?.look == (look ?? .night), appearance.saveCleanCopy,
+                              player.recordingTarget("Blue", host: rules) == nil,
+                              Take(dual: true, appearance: appearance).initialLayout == (layout ?? .bubble)
+                        else { throw Failure("Host format defaults") }
+                        agreement.remove(from: &player)
+                        guard player.exportLayout == nil, player.exportWide == nil, player.exportFull == nil,
+                              player.look == .night, player.saveCleanCopy else { throw Failure("Host format removal") }
+                    }
+                }
+            }
+        }
         var restored = Options()
         restored.saveCleanCopy = true
         restored.endOnMe = true
@@ -401,30 +440,30 @@ enum Smoke {
                 guard !late.hasFace else { throw Failure("Face available after front cutoff") }
             }
             // Verify the reticle against the recorded target after rotating and
-            // resizing the uncropped rear feed. Test both fit and fill.
-            for fill in [false, true] {
+            // resizing the uncropped rear feed. Test both output orientations.
+            for wide in [false, true] {
                 var marked = options
                 marked.decoration = true
                 marked.ink.dot = true
                 marked.ink.rgb = 0xFF00FF
                 let plan = Plan(take: take, options: marked, layout: .clean, cut: Cut(end: 0.3),
-                                wideOverride: turn == 0, full: true, fillOverride: fill)
+                                wideOverride: wide, full: true)
                 let out = try await plan.export(url)
                 let (cg, _) = try await AVAssetImageGenerator(asset: AVURLAsset(url: out)).image(at: .zero)
                 let image = CIImage(cgImage: cg)
-                let k: CGFloat = fill ? 1920 / 720.0 : 1080 / 1280.0
+                let k: CGFloat = wide == (turn != 0) ? 1080 / 720.0 : 1080 / 1280.0
                 let x = plan.size.width / 2 + (turn == 0 ? 30 : CGFloat(turn) * 100) * k
                 let y = plan.size.height / 2 + (turn == 0 ? -100 : CGFloat(turn) * 30) * k
                 var pixel = [UInt8](repeating: 0, count: 4)
                 context.render(image, toBitmap: &pixel, rowBytes: 4,
                                bounds: CGRect(x: x, y: y, width: 1, height: 1),
                                format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
-                guard pixel[0] > 160, pixel[2] > 160 else { throw Failure("Full crosshair \(turn) \(fill) \(pixel)") }
+                guard pixel[0] > 160, pixel[2] > 160 else { throw Failure("Full crosshair \(turn) \(wide) \(pixel)") }
                 try check(image, CGPoint(x: x + 8, y: y + 8))
             }
-            for full in [false, true] {
+            for (full, wide) in [(false, false), (false, true), (true, turn != 0)] {
                 let plan = Plan(take: take, options: options, layout: .clean, cut: Cut(end: 0.5),
-                                wideOverride: full ? turn != 0 : false, full: full)
+                                wideOverride: wide, full: full)
                 let output = try await plan.export(url)
                 let generator = AVAssetImageGenerator(asset: AVURLAsset(url: output))
                 generator.requestedTimeToleranceBefore = .zero
@@ -433,7 +472,7 @@ enum Smoke {
                     let (cg, _) = try await generator.image(at: CMTime(seconds: t, preferredTimescale: 30))
                     let point = full ? (turn == 0 ? CGPoint(x: 585, y: 810) :
                         CGPoint(x: 960 + 150 * turn, y: 540 + 45 * turn)) :
-                        CGPoint(x: 540, y: 960)
+                        CGPoint(x: plan.size.width / 2, y: plan.size.height / 2)
                     try check(CIImage(cgImage: cg), point)
                 }
             }
@@ -579,7 +618,21 @@ enum Smoke {
             let interrupt = CommandLine.arguments.contains("-interruptMovie")
             var testTake = Take(dual: true)
             let hostCapture = CommandLine.arguments.contains("-hostCapture")
-            let defaults = Options.load()
+            var defaults = Options.load()
+            if CommandLine.arguments.contains("-checkHostSave") {
+                var draft = HostRules()
+                draft.wide = true
+                draft.full = true
+                draft.layout = .reaction
+                draft.filter = .night
+                draft.choose(.both, true)
+                draft.choose(.crosshair, true)
+                draft.choose(.date, false)
+                guard let rules = HostRules(draft.code) else { throw Failure("Invalid host preset") }
+                model.accept(rules, options: &defaults)
+                testTake.appearance = Options.load().recordingAppearance(host: model.host)
+                testTake.scope = ScopeRecording(sight: Sight(x: 0, y: 0), field: 90, zoom: 1)
+            }
             if CommandLine.arguments.contains("-compare") {
                 var fixture = Options()
                 fixture.sightEnabled = CommandLine.arguments.contains("-scopeReview")
@@ -659,6 +712,16 @@ enum Smoke {
                 return
             }
             let source: URL = try await withCheckedThrowingContinuation { c in movie.finish { c.resume(with: $0) } }
+            if CommandLine.arguments.contains("-checkHostSave") {
+                guard let recorded = try RecentClips.shared.list().first(where: { $0.url == source }) else {
+                    throw Failure("Missing host clip")
+                }
+                model.action = .save
+                model.info = recorded.take
+                model.clip = source
+                model.state = .review
+                return
+            }
             if CommandLine.arguments.contains("-compare") {
                 model.info = testTake
                 model.clip = source
@@ -843,8 +906,7 @@ enum Smoke {
                 let cut = Cut(start:0.25,end:1.25,from:0.5,to:0.75,speed: mode == .stats ? 0.5 : 1)
                 // Photos also exports an original from the active layout, including Split.
                 let plan = Plan(take: take, options: options, layout: mode == .original ? .reaction : mode,
-                                cut: cut, original: mode == .original, wideOverride: alternate ? turn == 0 : nil,
-                                fillOverride: alternate ? false : nil)
+                                cut: cut, original: mode == .original, wideOverride: alternate ? turn == 0 : nil)
                 let out = try await plan.export(soundClip)
                 let asset = AVURLAsset(url:out)
                 let length = try await asset.load(.duration).seconds

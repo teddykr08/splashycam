@@ -188,7 +188,8 @@ extension RecentClip {
         let length = try await track.load(.timeRange).duration.seconds
         let appearance = take.appearance ?? Options()
         return Plan(take: take, options: appearance, layout: take.initialLayout,
-                    cut: Cut(end: length), handheldCrosshair: take.scope == nil && appearance.decoration)
+                    cut: Cut(end: length), wideOverride: appearance.exportWide, full: take.initialFull,
+                    handheldCrosshair: take.scope == nil && appearance.decoration)
     }
 
     // Add-only access cannot look up an asset after a process kill. Record the

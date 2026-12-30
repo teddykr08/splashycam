@@ -15,7 +15,14 @@ struct Take: Codable {
     var stopNotice: String?
     var interrupted: Bool?
 
+    // Early review builds used a transient fill override. Accept it if present in a sidecar.
+    var fillOverride: Bool?
+    var initialFull: Bool { scope == nil || (appearance?.exportFull ?? (fillOverride != nil)) }
+
     var initialLayout: Layout {
+        if let choice = appearance?.exportLayout, choice != .original {
+            return choice.fullFramePreview || (dual && frontEnd != 0) ? choice : .clean
+        }
         guard dual, frontEnd != 0 else { return .stats }
         return (scope == nil ? appearance?.face : appearance?.scopeLayout) == .split ? .reaction : .bubble
     }
@@ -37,7 +44,7 @@ enum StatsTime {
     }
 }
 
-enum Layout: String, CaseIterable {
+enum Layout: String, CaseIterable, Codable {
     case stats, clean, bubble, reaction, original
     var usesStats: Bool { self == .stats || self == .reaction || self == .bubble }
     var split: Bool { self == .reaction }
@@ -69,9 +76,7 @@ struct Plan {
     var ending: Ending?
     var scoped: Bool { take.scope != nil && !original && !full }
     var wide: Bool { original ? take.turn != 0 : wideOverride ?? (take.scope == nil && take.turn != 0) }
-    var fillOverride: Bool?
     var handheldCrosshair = false
-    var fillsRear: Bool { scoped || original || (fillOverride ?? (wide != (take.turn != 0))) }
     var hasFace: Bool { take.dual && cut.start < (take.frontEnd ?? .infinity) }
     var size: CGSize { wide ? CGSize(width: 1920, height: 1080) : CGSize(width: 1080, height: 1920) }
     // Split reserves a separate footer for the metrics and credit.
@@ -87,7 +92,7 @@ struct Plan {
 
     // Movie stores each camera as 9:16. Calibration is angular, so the
     // normalized shift is identical at every recording resolution and zoom.
-    private var projectedAim: CGPoint {
+    var aim: CGPoint {
         let panel = rearPanel
         let center = CGPoint(x: panel.midX, y: panel.midY)
         guard full, let scope = take.scope else { return center }
@@ -96,26 +101,11 @@ struct Plan {
         let turn = CGFloat(take.turn)
         let source = turn == 0 ? sensor : CGSize(width: sensor.height, height: sensor.width)
         let sx = panel.width / source.width, sy = panel.height / source.height
-        let scale = fillsRear ? max(sx, sy) : min(sx, sy)
+        let scale = min(sx, sy)
         // UIKit is top-down, Core Image is bottom-up.
         let dx = turn == 0 ? shift.x : turn * shift.y
         let dy = turn == 0 ? -shift.y : turn * shift.x
         return CGPoint(x: center.x + dx * scale, y: center.y + dy * scale)
-    }
-
-    // At extreme zero offsets a narrow Fill crop could cut off the aim.
-    // Pan the image and the reticle together only as far as necessary.
-    var rearPan: CGPoint {
-        guard full, !original, fillsRear, take.scope != nil else { return .zero }
-        let point = projectedAim
-        let safe = rearPanel.insetBy(dx: 120, dy: 120)
-        return CGPoint(x: min(safe.maxX, max(safe.minX, point.x)) - point.x,
-                       y: min(safe.maxY, max(safe.minY, point.y)) - point.y)
-    }
-
-    var aim: CGPoint {
-        let point = projectedAim, pan = rearPan
-        return CGPoint(x: point.x + pan.x, y: point.y + pan.y)
     }
 
     static let statsCard = CGRect(x: 64, y: 1610, width: 952, height: 166)
@@ -222,7 +212,7 @@ struct Plan {
     }
 
     // Render just the small label. The same patches are used in review and Photos.
-    func targetLabel() -> UIImage? {
+    func targetLabel(transparent: Bool = false) -> UIImage? {
         guard !original, let name = take.targetName?.trimmingCharacters(in: .whitespacesAndNewlines),
               !name.isEmpty else { return nil }
         let text = "TARGET: " + name
@@ -237,8 +227,12 @@ struct Plan {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: box, format: format).image { _ in
-            UIColor(Color.navy).withAlphaComponent(0.82).setFill()
-            UIBezierPath(roundedRect: CGRect(origin: .zero, size: box), cornerRadius: 17).fill()
+            if transparent {
+                UIGraphicsGetCurrentContext()?.setShadow(offset: CGSize(width: 1, height: 2), blur: 3, color: UIColor.black.cgColor)
+            } else {
+                UIColor(Color.navy).withAlphaComponent(0.82).setFill()
+                UIBezierPath(roundedRect: CGRect(origin: .zero, size: box), cornerRadius: 17).fill()
+            }
             label.draw(in: CGRect(x: 18, y: floor((box.height - font.lineHeight) / 2),
                                   width: box.width - 36, height: ceil(font.lineHeight) + 2))
         }
@@ -567,11 +561,11 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
                     let corrected = source.oriented(plan.take.videoOrientation)
                     return plan.original ? corrected : plan.options.look.apply(corrected)
                 }
-                func fill(_ frame: CIImage, _ rect: CGRect, pan: CGPoint = .zero) -> CIImage {
+                func fill(_ frame: CIImage, _ rect: CGRect) -> CIImage {
                     let scale = max(rect.width/frame.extent.width,rect.height/frame.extent.height)
                     let image = frame.transformed(by: CGAffineTransform(scaleX: scale,y: scale), highQualityDownsample: scale < 1)
-                    return image.transformed(by: CGAffineTransform(translationX: rect.midX + pan.x - image.extent.midX,
-                                                                    y: rect.midY + pan.y - image.extent.midY)).cropped(to: rect)
+                    return image.transformed(by: CGAffineTransform(translationX: rect.midX - image.extent.midX,
+                                                                    y: rect.midY - image.extent.midY)).cropped(to: rect)
                 }
                 // Preserve the full field of view when the requested aspect differs.
                 // Only the soft background fills the unused canvas.
@@ -610,7 +604,7 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
                 }
                 let back = camera(buffer)
                 let panel = plan.rearPanel
-                var result = plan.fillsRear ? fill(back, panel, pan: plan.rearPan) : fit(back, panel)
+                var result = plan.scoped ? fill(back, panel) : fit(back, panel)
                 if !plan.original && plan.layout.split {
                     let base = CIImage(color: CIColor(red: 0.04, green: 0.11, blue: 0.18)).cropped(to: bounds)
                     result = result.composited(over: base)

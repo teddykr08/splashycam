@@ -32,10 +32,30 @@ struct HostRules: Codable, Equatable {
     private(set) var bits = 0
     private var legacyOff = 0
 
+    var wide: Bool?
+    var full: Bool?
+    var layout: Layout?
+    var filter: Look?
+
+    // Keep wire order independent of presentation order. Nil means player's choice.
+    static let flags: [Bool?] = [nil, true, false]
+    static let layouts: [Layout?] = [nil, .clean, .stats, .bubble, .reaction]
+    static let filters: [Look?] = [nil, Look.none, .night, .cam]
+    var empty: Bool { requested.isEmpty && wide == nil && full == nil && layout == nil && filter == nil }
+
+    func choice(_ rule: ClipRule) -> Bool? { sets(rule) ? self[rule] : nil }
+    mutating func choose(_ rule: ClipRule, _ value: Bool?) {
+        self[rule] = value == true
+        if value == false { legacyOff |= rule.bit }
+    }
+
     init() {}
     subscript(_ rule: ClipRule) -> Bool {
         get { bits & rule.bit != 0 }
-        set { bits = newValue ? bits | rule.bit : bits & ~rule.bit }
+        set {
+            bits = newValue ? bits | rule.bit : bits & ~rule.bit
+            legacyOff &= ~rule.bit
+        }
     }
     func sets(_ rule: ClipRule) -> Bool { (bits | legacyOff) & rule.bit != 0 }
     var requested: [ClipRule] { ClipRule.allCases.filter(sets) }
@@ -45,7 +65,30 @@ struct HostRules: Codable, Equatable {
     private static func check(_ high: Int, _ low: Int) -> Int {
         (2 + 3 * high + 7 * low) % alphabet.count
     }
+    // V3 packs six ternary switches and four optional menus into four
+    // base-31 digits. The final digit checks substitutions and transpositions.
+    private static func checksum(_ digits: [Int]) -> Int {
+        digits.enumerated().reduce(3) { $0 + ($1.offset + 2) * $1.element } % alphabet.count
+    }
     var code: String {
+        if legacyOff != 0 || wide != nil || full != nil || layout != nil || filter != nil {
+            var value = 0
+            func append<T: Equatable>(_ item: T?, _ choices: [T?]) {
+                value = value * choices.count + (choices.firstIndex(of: item) ?? 0)
+            }
+            for rule in ClipRule.allCases { append(choice(rule), Self.flags) }
+            append(wide, Self.flags)
+            append(full, Self.flags)
+            append(layout, Self.layouts)
+            append(filter, Self.filters)
+            var digits = [Int]()
+            for _ in 0..<4 {
+                digits.append(value % Self.alphabet.count)
+                value /= Self.alphabet.count
+            }
+            digits.append(Self.checksum(digits))
+            return "3" + String(digits.map { Self.alphabet[$0] })
+        }
         let (high, low) = bits.quotientAndRemainder(dividingBy: Self.alphabet.count)
         let digits = Self.alphabet
         return "2" + String([digits[high], digits[low], digits[Self.check(high, low)]])
@@ -70,6 +113,23 @@ struct HostRules: Codable, Equatable {
             }
             return
         }
+        if text.first == "3" {
+            guard text.utf8.count == 6, text.allSatisfy(\.isASCII) else { return nil }
+            let digits = text.uppercased().dropFirst().compactMap { Self.alphabet.firstIndex(of: $0) }
+            guard digits.count == 5, Self.checksum(Array(digits.prefix(4))) == digits[4] else { return nil }
+            var value = digits.prefix(4).reversed().reduce(0) { $0 * Self.alphabet.count + $1 }
+            func pop<T>(_ choices: [T?]) -> T? {
+                defer { value /= choices.count }
+                return choices[value % choices.count]
+            }
+            filter = pop(Self.filters)
+            layout = pop(Self.layouts)
+            full = pop(Self.flags)
+            wide = pop(Self.flags)
+            for rule in ClipRule.allCases.reversed() { choose(rule, pop(Self.flags)) }
+            guard value == 0, !empty else { return nil }
+            return
+        }
         guard text.utf8.count == 4, text.allSatisfy(\.isASCII), text.first == "2" else { return nil }
         let digits = text.uppercased().dropFirst().compactMap { Self.alphabet.firstIndex(of: $0) }
         guard digits.count == 3, Self.check(digits[0], digits[1]) == digits[2] else { return nil }
@@ -83,10 +143,18 @@ struct HostRules: Codable, Equatable {
     }
     func differs(from options: Options) -> Bool {
         requested.contains { changed($0, in: options) }
+            || (wide != nil && wide != options.exportWide)
+            || (full != nil && full != options.exportFull)
+            || (layout != nil && layout != options.exportLayout)
+            || (filter != nil && filter != options.look)
     }
 
     func apply(to options: inout Options) {
         for rule in requested { options.setRule(rule, self[rule]) }
+        if let wide { options.exportWide = wide }
+        if let full { options.exportFull = full }
+        if let layout { options.exportLayout = layout }
+        if let filter { options.look = filter }
     }
 }
 
@@ -123,6 +191,7 @@ struct HostAgreement: Codable {
     let original: HostRules
     private let previous: HostRules
     private let previousFace: Face
+    private var previousTarget: Bool?
     private static let key = "SplashyCam.hostAgreement"
 
     init(_ rules: HostRules, before options: Options) {
@@ -130,8 +199,13 @@ struct HostAgreement: Codable {
         var before = HostRules()
         for rule in rules.requested { before[rule] = options.ruleEnabled(rule) }
         before[.both] = options.filmMeToo == true
+        before.wide = options.exportWide
+        before.full = options.exportFull
+        before.layout = options.exportLayout
+        before.filter = options.look
         previous = before
         previousFace = options.face
+        previousTarget = options.askForTarget
     }
 
     func remove(from options: inout Options) {
@@ -146,10 +220,14 @@ struct HostAgreement: Codable {
         }
         // Legacy codes can force options off. Restore non-capture choices
         // only while they still match that request. Never restart a selfie.
-        for rule in [ClipRule.date, .clean] where original.sets(rule) && !original[rule] {
+        for rule in [ClipRule.date, .clean, .crosshair] where original.sets(rule) && !original[rule] {
             if !options.ruleEnabled(rule) { options.setRule(rule, previous[rule]) }
         }
-        options.askForTarget = nil
+        if original.sets(.target) { options.askForTarget = previousTarget }
+        if original.wide != nil && options.exportWide == original.wide { options.exportWide = previous.wide }
+        if original.full != nil && options.exportFull == original.full { options.exportFull = previous.full }
+        if original.layout != nil && options.exportLayout == original.layout { options.exportLayout = previous.layout }
+        if let look = original.filter, options.look == look { options.look = previous.filter ?? .none }
     }
 
     static func load() -> Self? {
@@ -263,6 +341,7 @@ struct HostRulesScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle((rule == .ending || rule == .both) && rules[rule] ? Color.warning : Color.navy)
                 }
+                exportSummary(rules)
                 Text("These choices stay on this phone until you change or remove them.")
                     .font(.brandDetail)
             }.padding(14).cardSurface()
@@ -272,10 +351,20 @@ struct HostRulesScreen: View {
             } label: {
                 Text("use these rules").frame(maxWidth: .infinity)
             }.buttonStyle(SplashButton())
-        } else if !input.isEmpty && (!typing || input.count >= 4) {
+        } else if !input.isEmpty && (!typing || input.count >= (input.first == "3" ? 6 : 4)) {
             Text("that code doesn't look right. check it with your host.")
                 .foregroundStyle(Color.warning).accessibilityIdentifier("invalidCode")
         }
+    }
+
+    @ViewBuilder private func exportSummary(_ rules: HostRules) -> some View {
+        if let wide = rules.wide { Label(wide ? "Landscape" : "Vertical", systemImage: "rectangle") }
+        if let full = rules.full { Label(full ? "Full" : "Scope (mounted clips)", systemImage: "viewfinder") }
+        if let layout = rules.layout {
+            Label(layout.split ? "Split" : layout.rawValue.capitalized, systemImage: "film")
+            if !layout.fullFramePreview { Text("Without face video, this saves as Clean.").font(.brandDetail) }
+        }
+        if let look = rules.filter { Label("Filter · " + look.rawValue, systemImage: "camera.filters") }
     }
 
     private func current(_ rules: HostRules) -> some View {
@@ -300,6 +389,7 @@ struct HostRulesScreen: View {
                     }
                 }
             }
+            exportSummary(rules)
             Text("You can change any rule. Your host decides what counts.").font(.brandDetail)
             if unavailable {
                 Text("Both cameras requested. This mode is using the rear camera only.")
@@ -334,8 +424,13 @@ private struct MakeHostCode: View {
                 }.dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 Text("Choose what you want in each clip.")
                 VStack(alignment: .leading, spacing: 4) {
+                    menu("Format", $draft.wide, HostRules.flags) { $0 ? "Landscape" : "Vertical" }
+                    menu("Layout", $draft.layout, HostRules.layouts) { $0.split ? "Split" : $0.rawValue.capitalized }
+                    menu("Framing", $draft.full, HostRules.flags) { $0 ? "Full" : "Scope" }
+                    menu("Filter", $draft.filter, HostRules.filters) { $0.rawValue }
                     ForEach(ClipRule.allCases, id: \.self) { rule in
-                        Toggle(rule.title, isOn: Binding(get: { draft[rule] }, set: { draft[rule] = $0 }))
+                        menu(rule.title, Binding(get: { draft.choice(rule) }, set: { draft.choose(rule, $0) }),
+                             HostRules.flags) { $0 ? "On" : "Off" }
                             .accessibilityIdentifier("makeRule.\(rule.rawValue)")
                             .frame(minHeight: 44).tint(.sky)
                         if rule == .ending {
@@ -344,7 +439,7 @@ private struct MakeHostCode: View {
                         if rule != .both { Divider() }
                     }
                 }.padding(.horizontal, 14).padding(.vertical, 6).cardSurface()
-                if draft.bits == 0 {
+                if draft.empty {
                     Text("Choose a rule to make your code.").font(.brandDetail)
                 } else {
                     let code = draft.code
@@ -359,6 +454,19 @@ private struct MakeHostCode: View {
                 }
             }.padding(.horizontal, 20).padding(.vertical, 12)
         }.foregroundStyle(Color.navy).font(.brandLabel).background(SplashBackdrop())
+    }
+
+    private func menu<T: Hashable>(_ title: String, _ selection: Binding<T?>,
+                                   _ values: [T?], label: @escaping (T) -> String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Picker(title, selection: selection) {
+                ForEach(values, id: \.self) { value in
+                    Text(value.map(label) ?? "Player’s choice").tag(value)
+                }
+            }.labelsHidden().pickerStyle(.menu).tint(.navy)
+        }.frame(minHeight: 44)
     }
 
     @ViewBuilder private func actions(_ code: String) -> some View {

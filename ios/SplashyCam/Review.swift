@@ -68,12 +68,12 @@ struct Review: View {
         let cut: Cut
         let layout: Layout
         let options: Options
-        let wide, fill: Bool?
+        let wide: Bool?
         let full, ending: Bool
     }
     private var edits: Edits {
         Edits(target: target, cut: cut, layout: layout, options: options, wide: wideOverride,
-              fill: fillOverride, full: full, ending: includeEnding)
+              full: full, ending: includeEnding)
     }
     @AppStorage(Options.advancedKey) private var advanced = false
     @State private var lastFrontLayout = Face.bubble
@@ -84,7 +84,7 @@ struct Review: View {
     @State private var generation = 0
     @State private var wideOverride: Bool?
     @State private var resumePosition: CMTime?
-    @State private var fillOverride: Bool?
+    @State private var thumbnail: UIImage?
     @State private var endingFailed = false
     @State private var saveFailed = false
     @State private var expanded = false
@@ -100,7 +100,7 @@ struct Review: View {
         var editedTake = take
         editedTake.targetName = !target.isEmpty ? target : nil
         return Plan(take: editedTake, options: options, layout: layout, cut: cut, wideOverride: wideOverride,
-             full: full, ending: includeEnding ? ending : nil, fillOverride: fillOverride,
+             full: full, ending: includeEnding ? ending : nil,
              handheldCrosshair: take.scope == nil && options.decoration)
     }
 
@@ -477,16 +477,57 @@ struct Review: View {
     }
 
     private var formatPicker: some View {
-        SplashSegments("Video format", selection: Binding(get: { plan.wide }, set: {
-            guard plan.wide != $0 else { return }
-            wideOverride = $0
-            refresh()
-        }), [(false, "vertical"), (true, "landscape")])
+        HStack(spacing: 10) {
+            ForEach([false, true], id: \.self) { wide in
+                let selected = plan.wide == wide
+                Button {
+                    guard !selected else { return }
+                    wideOverride = wide
+                    refresh()
+                } label: {
+                    VStack(spacing: 3) {
+                        Group {
+                            if let thumbnail {
+                                let picture = Image(uiImage: thumbnail).resizable()
+                                if plan.scoped {
+                                    picture.scaledToFill()
+                                } else {
+                                    picture.scaledToFit()
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .background { picture.scaledToFill().blur(radius: 3).brightness(-0.15) }
+                                }
+                            } else {
+                                LayoutPicture(choice: .clean, wide: wide, compact: true)
+                            }
+                        }
+                        .frame(width: wide ? 57 : 18, height: 32).clipped()
+                        .overlay(Rectangle().strokeBorder(Color.navy, lineWidth: 1))
+                        Text(wide ? "landscape" : "vertical").font(.headlineBrand(16))
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 5)
+                    .overlay(alignment: .topTrailing) {
+                        if selected { Image(systemName: "checkmark.circle.fill").padding(5) }
+                    }
+                    .sticker(RoundedRectangle(cornerRadius: 14), fill: selected ? .sky : .white, depth: 2, line: 2)
+                }.accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }.task(id: url) {
+            guard thumbnail == nil else { return }
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.maximumSize = CGSize(width: 320, height: 320)
+            guard let frame = try? await generator.image(at: .zero).image, !Task.isCancelled else { return }
+            // Dual movies pack the rear and front side by side.
+            let rect = CGRect(x: 0, y: 0, width: frame.width / (take.dual ? 2 : 1), height: frame.height)
+            if let rear = frame.cropping(to: rect) {
+                thumbnail = UIImage(cgImage: rear, scale: 1, orientation: take.turn == 0 ? .up : (take.turn > 0 ? .left : .right))
+            }
+        }
     }
 
     private var layouts: some View {
         VStack(spacing: 10) {
-            if advanced { framing }
+            framing
             ClipOptions(options: $options, target: Binding(
                 get: { enteredTarget ?? take.targetName ?? "" },
                 set: { enteredTarget = $0; refresh() }),
@@ -542,17 +583,10 @@ struct Review: View {
                     }.accessibilityAddTraits(layout == choice ? .isSelected : [])
                 }
             }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            formatPicker
+            if advanced { formatPicker }
             if take.scope != nil {
                 SplashSegments("Framing", selection: $full, [(false, "scope"), (true, "full")])
                     .onChange(of: full) { _, _ in refresh() }
-            }
-            if !plan.scoped && (layout.split || plan.wide != (take.turn != 0)) {
-                SplashSegments("Picture size", selection: Binding(get: { plan.fillsRear }, set: {
-                    guard plan.fillsRear != $0 else { return }
-                    fillOverride = $0
-                    refresh()
-                }), [(false, "fit"), (true, "fill")])
             }
         }
     }
@@ -726,7 +760,7 @@ struct Review: View {
         if playing { pause() } else { playing = true; player.play() }
     }
     func refreshTimeline() {
-        if !plan.hasFace && (layout == .bubble || layout.split) { layout = .stats }
+        if !plan.hasFace && (layout == .bubble || layout.split) { layout = .clean }
         resumePosition = .zero
         refresh()
     }
@@ -762,6 +796,8 @@ struct Review: View {
                     duration = length
                     let halfSpan = min(length / 2, max(0.125, length / 8))
                     cut = Cut(start: 0, end: length, from: length / 2 - halfSpan, to: length / 2 + halfSpan)
+                    wideOverride = options.exportWide
+                    full = take.initialFull
                     layout = take.initialLayout
                     lastFrontLayout = layout.split ? .split : .bubble
                     initialEdits = edits
@@ -888,6 +924,13 @@ struct Review: View {
                     showingShare = true
                 } else {
                     savedVersion = sharedVersion
+                    #if DEBUG && targetEnvironment(simulator)
+                    if CommandLine.arguments.contains("-checkHostSave") {
+                        let correct = export.wide && export.full && export.layout.split && export.options.look == .night
+                            && export.options.decoration && !export.options.showTimestamp
+                        ReleaseChecks.result(correct ? "PASS host quick save" : "FAIL host quick save")
+                    }
+                    #endif
                 }
             } catch Plan.SaveError.photosDenied {
                 photosDenied = true
