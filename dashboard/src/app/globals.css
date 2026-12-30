@@ -1945,3 +1945,60 @@ body {
   background: #fff;
   box-shadow: none;
 }
+
+/* /admin to-do list */
+.sc-todo {
+  display: grid;
+  gap: 12px;
+  max-width: 720px;
+}
+.sc-todo__item {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 16px;
+  background: #fff;
+  border: 2px solid var(--sc-ink);
+  border-left-width: 10px;
+  border-radius: 14px;
+}
+.sc-todo__item--now {
+  border-left-color: #ff8a1e;
+}
+.sc-todo__item h3 {
+  font-weight: 700;
+  font-size: 18px;
+}
+.sc-todo__item p {
+  font-size: 15px;
+}
+.sc-todo__item a {
+  text-decoration: underline;
+}
+.sc-todo__now {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: #ff8a1e;
+  font-size: 13px;
+}
+.sc-todo__people {
+  display: grid;
+  width: 100%;
+}
+.sc-todo__people li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 8px 0;
+  border-top: 1px solid rgb(0 0 0 / 12%);
+}
+.sc-todo__buttons {
+  display: flex;
+  gap: 16px;
+}
+.sc-todo > h2 {
+  font-size: 26px;
+  font-weight: 800;
+}

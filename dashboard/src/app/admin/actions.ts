@@ -16,7 +16,7 @@ import {
   slugAfterCodeChange,
   uniqueClash,
 } from "@/lib/reps";
-import { COUNTED, editFlags } from "@/lib/settle";
+import { COUNTED, editFlags, EMAILED, SORTED, STOCK_DONE } from "@/lib/settle";
 import { closeBoxOffer } from "@/lib/school-box";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -162,13 +162,51 @@ export async function markBoxShipped(boxId: string) {
   done();
 }
 
-/** The buyer said no, but we checked and they got it. */
-export async function countDelivered(orderId: string) {
+/** Adds a flag to these orders. */
+async function flagOrders(by: "id" | "box_id", value: string, flag: string) {
   await requireAdmin();
   const db = createAdminClient();
-  const cur = await db.from("orders").select("flag").eq("id", orderId).single();
-  if (cur.error) throw cur.error;
-  const { error } = await db.from("orders").update({ flag: editFlags(cur.data.flag, [COUNTED]) }).eq("id", orderId);
+  const orders = await db.from("orders").select("id, flag").eq(by, value).neq("status", "cancelled");
+  if (orders.error) throw orders.error;
+  for (const o of orders.data) {
+    const { error } = await db.from("orders").update({ flag: editFlags(o.flag, [flag]) }).eq("id", o.id);
+    if (error) throw error;
+  }
+  done();
+}
+
+/** The buyer said no, but we checked and they got it: the rep is owed. */
+export async function countDelivered(orderId: string) {
+  await flagOrders("id", orderId, COUNTED);
+}
+
+/** Dealt with another way (we sent another): off the list, no money changes. */
+export async function markSorted(orderId: string) {
+  await flagOrders("id", orderId, SORTED);
+}
+
+/** Every buyer in the box got the "on the way" email from Shopify. */
+export async function markBoxEmailed(boxId: string) {
+  await flagOrders("box_id", boxId, EMAILED);
+}
+
+/** The box's mounts are off the main product's stock. */
+export async function markBoxStock(boxId: string) {
+  await flagOrders("box_id", boxId, STOCK_DONE);
+}
+
+/** A mailed order went out. The rep is owed 10 days from now, unless the buyer says no. */
+export async function markMailed(orderId: string) {
+  await requireAdmin();
+  const { error } = await createAdminClient().from("orders").update({ shipped_at: new Date().toISOString() }).eq("id", orderId).eq("shipping", "alone").is("shipped_at", null);
+  if (error) throw error;
+  done();
+}
+
+/** The host never tapped "it's here", but it is. */
+export async function boxGotThere(boxId: string) {
+  await requireAdmin();
+  const { error } = await createAdminClient().from("boxes").update({ delivered_at: new Date().toISOString() }).eq("id", boxId).eq("status", "shipped").is("delivered_at", null);
   if (error) throw error;
   done();
 }

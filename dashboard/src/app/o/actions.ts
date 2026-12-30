@@ -4,6 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { loadBuyerViews } from "@/lib/buyer-data";
 import { parseBuyerKey } from "@/lib/buyer-link";
+import { editFlags, SORTED } from "@/lib/settle";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type GotItState = { status: "idle" | "saved" } | { status: "error"; message: string };
@@ -17,9 +18,14 @@ export async function answerGotIt(rawKey: string, orderId: string, _prev: GotItS
   try {
     const order = (await loadBuyerViews(key)).find((v) => v.id === orderId);
     if (!order?.canConfirm) return { status: "error", message: "we can't take an answer on this one yet." };
-    const { error } = await createAdminClient()
+    const db = createAdminClient();
+    const cur = await db.from("orders").select("flag, buyer_response").eq("id", orderId).single();
+    if (cur.error) throw cur.error;
+    // A new "no" goes back on our list, even if an old one was sorted out.
+    const flag = answer === "no" && cur.data.buyer_response !== "no" ? editFlags(cur.data.flag, [], [SORTED]) : cur.data.flag;
+    const { error } = await db
       .from("orders")
-      .update({ buyer_response: answer, buyer_responded_at: new Date().toISOString() })
+      .update({ buyer_response: answer, buyer_responded_at: new Date().toISOString(), flag })
       .eq("id", orderId)
       .eq("buyer_key", key)
       .neq("status", "cancelled");

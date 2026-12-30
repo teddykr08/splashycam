@@ -5,18 +5,20 @@ import { Suspense } from "react";
 import { AddRepForm } from "./AddRepForm";
 import { BoxForm } from "./BoxForm";
 import { DeleteRep } from "./DeleteRep";
-import { codeIsInShopify, countDelivered, logout, markBoxShipped, markPaid, setCode, setInstagram, setSlug } from "./actions";
+import { SHOPIFY, Todos } from "./Todos";
+import { logout, markPaid, setCode, setInstagram, setSlug } from "./actions";
 import { isAdmin } from "@/lib/admin-auth";
 import { hostCodesLive } from "@/lib/flags";
 import { loadRepRows, repLink, type RepRow } from "@/lib/reps";
 import { BOX_MIN_UNITS, boxReady, SHOP_TIME_ZONE } from "@/lib/rules";
-import { loadBoxes, loadOrderChecks, loadStrayBoxOrders, type BoxView, type OrderCheck, type StrayOrder } from "@/lib/school-box";
+import { loadBoxes, type BoxView } from "@/lib/school-box";
 import { priceText } from "@/lib/store";
+import { loadTodos } from "@/lib/todo";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = { title: "Admin · Splashy Cam", robots: { index: false, follow: false } };
 
-// Reps: add one at the top (just a code, optionally an Instagram); one row each
+// The to-do list first (lib/todo.ts). Then reps: add one at the top (just a code, optionally an Instagram); one row each
 // below with their code, link, visits, orders, units, owed and paid, editable and
 // deletable. Reps who signed up themselves on /hosts show here too. Under it, read-only:
 // rep applications (from /hosts) and reservations/waitlist.
@@ -34,11 +36,9 @@ async function Admin() {
   if (!(await isAdmin())) redirect("/admin/login");
   await connection(); // always fresh
   const db = createAdminClient();
-  const [rows, boxes, strays, checks, applications, reservations, waitlist] = await Promise.all([
+  const [rows, boxes, applications, reservations, waitlist] = await Promise.all([
     loadRepRows(db),
     loadBoxes(db),
-    loadStrayBoxOrders(db),
-    loadOrderChecks(db),
     db
       .from("host_applications")
       .select("id, name, instagram, email, school, player_count, game_starts_on, game_ends_on, created_at")
@@ -47,6 +47,7 @@ async function Admin() {
     db.from("waitlist").select("id, email, created_at").order("created_at", { ascending: false }),
   ]);
   for (const r of [applications, reservations, waitlist]) if (r.error) throw r.error;
+  const todos = await loadTodos(db, hostCodesLive(), rows);
   // Reservations and the old email waitlist, newest first, in one list.
   const signups = [
     ...(reservations.data ?? []).map((r) => ({ ...r, kind: "reservation" as const })),
@@ -55,17 +56,20 @@ async function Admin() {
   return (
     <div className="sc-admin__wrap">
       <div className="sc-admin__top">
-        <h1 className="sc-admin__title">Reps</h1>
+        <h1 className="sc-admin__title">Splashy Cam</h1>
         <form action={logout}>
           <button className="sc-admin__link" type="submit">
             log out
           </button>
         </form>
       </div>
-      <AddRepForm />
-      <RepTable rows={rows} codesLive={hostCodesLive()} />
-      <Boxes boxes={boxes} strays={strays} />
-      <Checks checks={checks} />
+      <Todos todos={todos} />
+      <section className="sc-admin__section">
+        <h2>Reps ({rows.length})</h2>
+        <AddRepForm />
+        <RepTable rows={rows} />
+      </section>
+      <Boxes boxes={boxes} />
 
       <section className="sc-admin__section">
         <h2>Rep applications ({applications.data?.length ?? 0})</h2>
@@ -143,94 +147,38 @@ async function Admin() {
   );
 }
 
-const CANCEL = "in Shopify open each order, More actions, Cancel order, with a full refund. just pressing Refund doesn't clear it here";
-
-/** This store's Shopify admin. */
-const SHOPIFY_ORDERS = "https://admin.shopify.com/store/nki1un-ai/orders";
-
 const STAGE: Record<BoxView["stage"], (b: BoxView) => string> = {
-  filling: (b) => `filling · ${BOX_MIN_UNITS - b.units} more needed · refund if not full by ${when(b.at!)}`,
-  closing: (b) => `full · more can join until ${when(b.at!)} · don't ship yet`,
-  closed: () => "READY TO SHIP",
-  refund: () => `DIDN'T FILL: ${CANCEL}`,
-  hostout: () => `BOX IS OFF AND NEVER FILLED: ${CANCEL}`,
+  filling: (b) => `filling · ${BOX_MIN_UNITS - b.units} more needed by ${when(b.at!)}`,
+  closing: (b) => `full · more can join until ${when(b.at!)}`,
+  closed: () => "ready to ship",
+  refund: () => "didn't fill",
+  hostout: () => "off, never filled",
   shipped: (b) => (b.arrived ? "arrived · they're handing them out" : "shipped · waiting for them to say it's here"),
 };
 
 const SAID: Record<BoxView["orders"][number]["state"], string> = {
   yes: "✓ got it",
-  us: "buyer says no, you counted it anyway",
+  us: "✓ you counted it",
   rep_no: "rep says they didn't get it",
-  buyer_no: "BUYER SAYS THEY DIDN'T GET IT",
+  buyer_no: "says they didn't get it",
   waiting: "",
 };
 
-/** Orders where the rep's pay or a refund is up to us. */
-function Checks({ checks }: { checks: OrderCheck[] }) {
-  return (
-    <section className="sc-admin__section">
-      <h2>Didn&apos;t get it ({checks.length})</h2>
-      <p className="sc-admin__line">
-the rep isn&apos;t paid for these. {CANCEL}, or send another. if you&apos;re sure they got it (tracking, or the rep and buyer sorted it out), press &quot;count it anyway&quot;.
-      </p>
-      <ul>
-        {checks.map((o) => (
-          <li key={o.id}>
-            {o.name} × {o.units} · {o.email} · {o.shipping === "box" ? "school box" : "mailed"} · {o.rep ?? "no rep"} · ordered {o.ordered}
-            {SAID[o.state] && ` · ${SAID[o.state]}`}{" "}
-            {o.state === "buyer_no" && (
-              <form action={countDelivered.bind(null, o.id)} style={{ display: "inline" }}>
-                <button className="sc-admin__link" type="submit">
-                  count it anyway
-                </button>
-              </form>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** School boxes that need something: who's in, where it goes, and what to do next. */
-function Boxes({ boxes, strays }: { boxes: BoxView[]; strays: StrayOrder[] }) {
+/** Where each school box is at and who's in it. Anything to do about one is in the to-do list. */
+function Boxes({ boxes }: { boxes: BoxView[] }) {
   return (
     <section className="sc-admin__section">
       <h2>School boxes ({boxes.length})</h2>
-      {strays.length > 0 && (
-        <div>
-          <p className="sc-admin__line">
-            <strong>PAID, BUT THE BOX WAS OFF: {CANCEL}</strong>
-          </p>
-          <ul>
-            {strays.map((o) => (
-              <li key={o.id}>
-                {o.name} × {o.units} · {o.email}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
       {boxes.length === 0 && <p className="sc-admin__line">None yet. A box shows here after its first order.</p>}
       {boxes.map((b) => (
         <div key={b.id}>
           <h3>
-            {b.school ?? "No school"} · {b.code} · {b.units} to pack
+            {b.school ?? "No school"} · {b.code} · {b.units} in · {STAGE[b.stage](b)}
           </h3>
-          <p className="sc-admin__line">
-            <strong>{STAGE[b.stage](b)}</strong>
-          </p>
-          <p className="sc-admin__line">rep earns {priceText(b.cutCents)}, owed as they mark people</p>
-          <p className="sc-admin__line">ship to: {b.address.join(", ")}</p>
-          {(b.stage === "closed" || (b.stage === "shipped" && !b.arrived)) && (
-            <p className="sc-admin__line">
-              <strong>once it&apos;s shipped, tap each name below and press &quot;Mark as fulfilled&quot; in Shopify, with the email to the customer on.</strong> that&apos;s what tells them it&apos;s on the way. don&apos;t add the tracking number, it&apos;s the host&apos;s package.
-            </p>
-          )}
           <ul>
             {b.orders.map((o) => (
               <li key={o.id}>
-                <a href={`${SHOPIFY_ORDERS}/${o.shopifyId}`} target="_blank" rel="noreferrer">
+                <a href={`${SHOPIFY}/orders/${o.shopifyId}`} target="_blank" rel="noreferrer">
                   {o.name}
                 </a>{" "}
                 × {o.units} · {o.email}
@@ -238,13 +186,6 @@ function Boxes({ boxes, strays }: { boxes: BoxView[]; strays: StrayOrder[] }) {
               </li>
             ))}
           </ul>
-          {b.stage === "closed" && (
-            <form action={markBoxShipped.bind(null, b.id)}>
-              <button className="sc-btn sc-admin__pay" type="submit">
-                mark shipped
-              </button>
-            </form>
-          )}
         </div>
       ))}
     </section>
@@ -289,7 +230,7 @@ const when = (iso: string) =>
     new Date(iso),
   );
 
-function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
+function RepTable({ rows }: { rows: RepRow[] }) {
   if (!rows.length) return <p className="sc-text">No reps yet.</p>;
 
   return (
@@ -316,14 +257,6 @@ function RepTable({ rows, codesLive }: { rows: RepRow[]; codesLive: boolean }) {
             <tr key={r.id}>
               <td>
                 <InlineEdit key={`code-${r.discount_code}`} action={setCode.bind(null, r.id)} name="code" value={r.discount_code} label="Code" />
-                {codesLive && r.discount_code && !r.shopify_discount_id && (
-                  <form action={codeIsInShopify.bind(null, r.id)}>
-                    <span className="sc-admin__small sc-error">works on our site, but not typed at Shopify checkout yet</span>{" "}
-                    <button className="sc-admin__link" type="submit">
-                      i made it in Shopify
-                    </button>
-                  </form>
-                )}
               </td>
               <td>
                 <InlineEdit key={`slug-${r.slug}`} action={setSlug.bind(null, r.id)} name="slug" value={r.slug} label="Slug" />

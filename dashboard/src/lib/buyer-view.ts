@@ -62,10 +62,9 @@ export function buildBuyerView(
 
   if (order.status === "cancelled") stage = "cancelled";
   else if (order.shipping === "alone") {
-    // Nobody marks these shipped, so it goes by the date we said it would.
-    shipsBy = soloShipDate(new Date(order.created_at));
-    stage = order.shipped_at || shopDate(now) > shipsBy ? "solo_shipped" : "solo_preparing";
-    if (stage === "solo_shipped") shipsBy = null;
+    stage = order.shipped_at ? "solo_shipped" : "solo_preparing";
+    const due = soloShipDate(new Date(order.created_at));
+    if (stage === "solo_preparing" && shopDate(now) <= due) shipsBy = due; // no date once it's late
   } else if (order.handed_off_at) stage = "handed_off";
   else if (box?.delivered_at) stage = "at_host";
   else if (box && (box.status === "shipped" || box.shipped_at)) stage = "box_on_the_way";
@@ -84,8 +83,8 @@ export function buildBuyerView(
     shipping: order.shipping,
     stage,
     shipsBy,
-    countsOn: order.shipping === "alone" ? daysAfter(order.created_at, MAIL_COUNT_DAYS).toISOString() : null,
-    canConfirm: stage === "handed_off" || (stage === "solo_shipped" && now >= daysAfter(order.created_at, MAIL_ASK_DAYS)),
+    countsOn: order.shipping === "alone" && order.shipped_at ? daysAfter(order.shipped_at, MAIL_COUNT_DAYS).toISOString() : null,
+    canConfirm: stage === "handed_off" || (order.shipping === "alone" && stage === "solo_shipped" && now >= daysAfter(order.shipped_at!, MAIL_ASK_DAYS)),
     response: order.buyer_response === "no" ? "no" : "yes",
   };
 }

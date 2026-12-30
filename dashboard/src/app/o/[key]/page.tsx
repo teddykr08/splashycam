@@ -52,7 +52,7 @@ function statusLine(v: BuyerView): string {
     case "solo_preparing":
       return v.shipsBy ? `ships to you ${day(v.shipsBy)}.` : "ships to you soon.";
     case "solo_shipped":
-      return "it should be on its way to you, or already there.";
+      return "we mailed it. it's on its way to you, or already there.";
   }
 }
 
@@ -94,7 +94,9 @@ function OrderCard({ v, buyerKey }: { v: BuyerView; buyerKey: string }) {
         <p className="sc-text">
           {v.shipping === "box"
             ? "when your host gives it to you, they mark it, and that counts as a yes from you. if they mark it and you never got it, come back here and tap no."
-            : `if it hasn't shown up by ${day(v.countsOn!)}, come back here and tap no.`}
+            : v.countsOn
+              ? `if it hasn't shown up by ${day(v.countsOn)}, come back here and tap no.`
+              : "you'll get an email when it ships. if it never shows up, come back here and tap no."}
         </p>
       )}
 

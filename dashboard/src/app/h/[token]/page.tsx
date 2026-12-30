@@ -244,7 +244,7 @@ function OrderState({ o, token }: { o: HostOrderView; token: string }) {
         </>
       );
   }
-  if (o.shipping === "alone") return <p className="sc-hint">ships straight to them. it counts {MAIL_COUNT_DAYS} days after they order, unless they say it never came.</p>;
+  if (o.shipping === "alone") return <p className="sc-hint">ships straight to them. it counts {MAIL_COUNT_DAYS} days after we mail it, unless they say it never came.</p>;
   if (!o.boxArrived) return <p className="sc-hint">comes in your school box.</p>;
   return (
     <>

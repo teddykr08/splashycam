@@ -43,12 +43,13 @@ describe("buyer view", () => {
     expect(buildBuyerView(order({ handed_off_at: "2027-03-08T00:00:00Z", buyer_response: "no" }), box({}), now).response).toBe("no");
   });
 
-  it("ship to me: ship date, then yes / no from day 5, counted on day 10", () => {
+  it("ship to me: ship date, then yes / no 5 days after we mailed it, counted on day 10", () => {
     const solo = order({ shipping: "alone" });
-    const v = buildBuyerView(solo, null, now);
-    expect(v).toMatchObject({ stage: "solo_preparing", shipsBy: "2027-03-02", canConfirm: false });
-    expect(buildBuyerView(solo, null, new Date("2027-03-03T20:00:00Z"))).toMatchObject({ stage: "solo_shipped", canConfirm: false, countsOn: "2027-03-11T18:00:00.000Z" });
-    expect(buildBuyerView(solo, null, new Date("2027-03-06T20:00:00Z")).canConfirm).toBe(true);
+    expect(buildBuyerView(solo, null, now)).toMatchObject({ stage: "solo_preparing", shipsBy: "2027-03-02", canConfirm: false, countsOn: null });
+    expect(buildBuyerView(solo, null, new Date("2027-03-09T20:00:00Z"))).toMatchObject({ stage: "solo_preparing", shipsBy: null, canConfirm: false });
+    const mailed = { ...solo, shipped_at: "2027-03-02T18:00:00Z" };
+    expect(buildBuyerView(mailed, null, new Date("2027-03-03T20:00:00Z"))).toMatchObject({ stage: "solo_shipped", canConfirm: false, countsOn: "2027-03-12T18:00:00.000Z" });
+    expect(buildBuyerView(mailed, null, new Date("2027-03-07T20:00:00Z")).canConfirm).toBe(true);
   });
 
   it("cancelled", () => {

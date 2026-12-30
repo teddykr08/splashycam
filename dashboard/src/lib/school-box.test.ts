@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { cancelOrder, recordOrder } from "./orders";
 import { buildRepRows, type RepHost, type RepOrder } from "./reps";
-import { closeBoxOffer, loadBoxes, loadBoxProgress, loadOrderChecks, loadStrayBoxOrders, parseShipTo } from "./school-box";
+import { closeBoxOffer, loadBoxes, loadBoxProgress, parseShipTo } from "./school-box";
 import { parseOrder, type ShopifyOrder } from "./shopify";
+import { loadTodos } from "./todo";
 import { fakeDb, type Row } from "./testing/fake-db";
 
 const HOST = { id: "h1", code: "MAL-7KX", discount_code: "MALIBU", school: "Malibu High", boxes_enabled: true, ship_to: null as unknown };
@@ -21,7 +22,7 @@ const boxOrder = (id: number, quantity: number): ShopifyOrder => ({
 describe("a school box, start to finish", () => {
   const setup = () => {
     const tables: Record<string, Row[]> = { hosts: [{ ...HOST }], orders: [], boxes: [], payouts: [] };
-    const db = fakeDb(tables, {}, { defaults: { boxes: () => ({ status: "open", opened_at: new Date().toISOString(), filled_at: null, delivered_at: null }) } });
+    const db = fakeDb(tables, {}, { defaults: { orders: () => ({ created_at: new Date().toISOString(), buyer_response: "none", handed_off_at: null, shipped_at: null }), boxes: () => ({ status: "open", opened_at: new Date().toISOString(), filled_at: null, delivered_at: null }) } });
     const host = tables.hosts[0] as typeof HOST;
     return { tables, db, host, buy: (id: number, qty: number) => recordOrder(db, parseOrder(boxOrder(id, qty))!) };
   };
@@ -83,11 +84,11 @@ describe("a school box, start to finish", () => {
     expect(host).toMatchObject({ boxes_enabled: false, ship_to: null });
     expect((await loadBoxes(db))[0].stage).toBe("hostout");
     await buy(2, 1); // was already at checkout
-    expect(await loadStrayBoxOrders(db)).toMatchObject([{ name: "Buyer 2", units: 1 }]);
+    expect(await loadTodos(db, false)).toMatchObject([{ kind: "stray", people: [{ name: "Buyer 2" }] }, { kind: "refund", people: [{ name: "Buyer 1" }] }]);
     await cancelOrder(db, "1");
     await cancelOrder(db, "2");
     expect(await loadBoxes(db)).toEqual([]);
-    expect(await loadStrayBoxOrders(db)).toEqual([]);
+    expect(await loadTodos(db, false)).toEqual([]);
   });
 
   it("turning off a full box still ships it", async () => {
@@ -111,7 +112,7 @@ describe("a school box, start to finish", () => {
     b.buyer_response = "no";
     c.flag = "not_given";
     expect(await loadBoxes(db)).toEqual([]);
-    expect((await loadOrderChecks(db)).map((o) => o.state)).toEqual(["buyer_no", "rep_no"]);
+    expect((await loadTodos(db, false)).find((t) => t.kind === "no")?.people.map((p) => p.name)).toEqual(["Buyer 2", "Buyer 3"]);
     expect(buildRepRows([{ id: "h1" } as RepHost], tables.orders as unknown as RepOrder[], [])[0]).toMatchObject({ owedCents: 500, pendingCents: 1000 });
   });
 

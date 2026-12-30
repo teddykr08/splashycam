@@ -3,7 +3,7 @@
  * accepts on their page with an address, and it runs on how full it is
  * (rules.boxState). Used by the buy page, the rep's page and /admin.
  */
-import { boxReady, boxState, boxTakesOrders, HOST_CUT_CENTS, shopDate, type BoxState } from "./rules";
+import { boxReady, boxState, boxTakesOrders, HOST_CUT_CENTS, type BoxState } from "./rules";
 import { settle, type Settled } from "./settle";
 import type { Db } from "./supabase/admin";
 
@@ -15,7 +15,7 @@ export interface BoxProgress {
   at: string | null;
 }
 
-const LIVE = "id, shopify_order_id, box_id, buyer_name, buyer_email, units, status, handed_off_at, shipping, buyer_response, flag, created_at";
+const LIVE = "id, shopify_order_id, box_id, buyer_name, buyer_email, units, status, handed_off_at, shipping, buyer_response, flag, shipped_at";
 
 /** What buyers see for this rep: null unless their box is on, accepted and taking orders. */
 export async function loadBoxProgress(
@@ -121,27 +121,6 @@ export async function loadBoxes(db: Db, now = new Date()): Promise<BoxView[]> {
     .filter((b) => b.orders.length > 0 && (b.stage !== "shipped" || b.orders.some((o) => o.state === "waiting")));
 }
 
-const STRAY_FLAGS = ["box_host_no_boxes", "box_without_host", "boxes_not_live"];
-
-export interface StrayOrder {
-  id: string;
-  name: string;
-  email: string;
-  units: number;
-}
-
-/**
- * Paid the school box price but isn't in a box: they were already at checkout
- * when it got turned off. We have no address for them, so the owner has to act.
- */
-export async function loadStrayBoxOrders(db: Db): Promise<StrayOrder[]> {
-  const { data, error } = await db.from("orders").select("id, buyer_name, buyer_email, units, flag, shipped_at").not("flag", "is", null).neq("status", "cancelled");
-  if (error) throw error;
-  return (data ?? [])
-    .filter((o) => !o.shipped_at && o.flag?.split(",").some((f) => STRAY_FLAGS.includes(f)))
-    .map((o) => ({ id: o.id, name: o.buyer_name, email: o.buyer_email, units: o.units }));
-}
-
 /**
  * The box is off: us in /admin, or the rep saying no. Forgets the rep's yes, so
  * turning it back on asks them again. A full box keeps its address: it still ships.
@@ -154,38 +133,4 @@ export async function closeBoxOffer(db: Db, hostId: string): Promise<void> {
     .update(open.data?.filled_at ? { boxes_enabled: false } : { boxes_enabled: false, ship_to: null })
     .eq("id", hostId);
   if (error) throw error;
-}
-
-export interface OrderCheck {
-  id: string;
-  name: string;
-  email: string;
-  units: number;
-  rep: string | null;
-  shipping: "box" | "alone";
-  state: Settled;
-  /** YYYY-MM-DD, shop time. */
-  ordered: string;
-}
-
-/** Orders where somebody says the buyer didn't get it: a refund, another mount, or overruling is up to us. */
-export async function loadOrderChecks(db: Db, now = new Date()): Promise<OrderCheck[]> {
-  const [orders, hosts] = await Promise.all([
-    db.from("orders").select(`${LIVE}, host_id`).neq("status", "cancelled").order("created_at", { ascending: true }),
-    db.from("hosts").select("id, discount_code"),
-  ]);
-  if (orders.error) throw orders.error;
-  if (hosts.error) throw hosts.error;
-  return (orders.data ?? [])
-    .map((o) => ({
-      id: o.id,
-      name: o.buyer_name,
-      email: o.buyer_email,
-      units: o.units,
-      rep: hosts.data?.find((h) => h.id === o.host_id)?.discount_code ?? null,
-      shipping: o.shipping,
-      state: settle(o, now).state,
-      ordered: shopDate(new Date(o.created_at)),
-    }))
-    .filter((o) => ["buyer_no", "us", "rep_no"].includes(o.state));
 }

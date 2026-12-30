@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { COUNTED, editFlags, NOT_GIVEN, settle, type SettleRow } from "./settle";
 
 const AT = "2027-01-10T00:00:00Z";
-const row = (over: Partial<SettleRow> = {}): SettleRow => ({ shipping: "box", handed_off_at: null, buyer_response: "none", flag: null, created_at: "2027-01-01T00:00:00Z", ...over });
+const row = (over: Partial<SettleRow> = {}): SettleRow => ({ shipping: "box", handed_off_at: null, buyer_response: "none", flag: null, shipped_at: "2027-01-01T00:00:00Z", ...over });
 const late = new Date("2027-06-01T00:00:00Z");
 
 describe("did they get it", () => {
@@ -11,8 +11,9 @@ describe("did they get it", () => {
     expect(settle(row({ handed_off_at: AT }), late)).toEqual({ state: "yes", owed: true });
     expect(settle(row({ flag: NOT_GIVEN }), late)).toEqual({ state: "rep_no", owed: false });
   });
-  it("mailed: yes 10 days after the order", () => {
+  it("mailed: yes 10 days after we mailed it, never before", () => {
     const mailed = row({ shipping: "alone" });
+    expect(settle({ ...mailed, shipped_at: null }, late)).toEqual({ state: "waiting", owed: false });
     expect(settle(mailed, new Date("2027-01-10T23:00:00Z")).owed).toBe(false);
     expect(settle(mailed, new Date("2027-01-11T00:00:00Z"))).toEqual({ state: "yes", owed: true });
   });

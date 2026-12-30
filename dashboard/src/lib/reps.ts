@@ -170,7 +170,7 @@ export interface RepOrder {
   handed_off_at: string | null;
   buyer_response: string;
   flag: string | null;
-  created_at: string;
+  shipped_at: string | null;
 }
 export interface RepPayout {
   host_id: string;
@@ -220,7 +220,7 @@ export async function loadRepRows(db: Db): Promise<RepRow[]> {
       .from("hosts")
       .select("id, discount_code, slug, slug_custom, instagram, shopify_discount_id, link_visits, school, boxes_enabled, ship_to")
       .order("created_at", { ascending: false }),
-    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at, buyer_response, flag, created_at").not("host_id", "is", null),
+    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at, buyer_response, flag, shipped_at").not("host_id", "is", null),
     db.from("payouts").select("host_id, amount_cents"),
   ]);
   for (const r of [hosts, orders, payouts]) if (r.error) throw r.error;
@@ -236,7 +236,7 @@ export async function loadRepRows(db: Db): Promise<RepRow[]> {
  */
 export async function recordPayout(db: Db, hostId: string, now: Date): Promise<{ paidCents: number }> {
   const [orders, payouts] = await Promise.all([
-    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at, buyer_response, flag, created_at").eq("host_id", hostId),
+    db.from("orders").select("host_id, units, shipping, status, attributed_by, handed_off_at, buyer_response, flag, shipped_at").eq("host_id", hostId),
     db.from("payouts").select("id, host_id, amount_cents, week_start").eq("host_id", hostId),
   ]);
   if (orders.error) throw orders.error;
