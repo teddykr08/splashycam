@@ -522,7 +522,7 @@ struct CameraScreen: View {
                         VStack(spacing: 9) {
                             if options.zoom && !left { zoomButtons(compact: false) }
                             shutter
-                            if !advanced || canEdit { modsButton }
+                            modsButton
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity,
                                alignment: left ? .leading : .trailing)
@@ -539,9 +539,7 @@ struct CameraScreen: View {
                             if options.zoom { zoomPill }
                             ZStack {
                                 shutter
-                                if !advanced || canEdit {
-                                    modsButton.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 12)
-                                }
+                                modsButton.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 12)
                             }
                         }
                         .padding(.bottom, safe.bottom + footer + 6)
