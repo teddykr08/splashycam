@@ -274,6 +274,14 @@ struct CameraScreen: View {
             }
             #if DEBUG && targetEnvironment(simulator)
             let args = CommandLine.arguments
+            if args.contains("-seedSettings") || args.contains("-verifySettings") || args.contains("-verifyRecovery") {
+                do {
+                    if args.contains("-verifyRecovery") { try await ReleaseChecks.recovery(model) }
+                    else { try ReleaseChecks.settings(seed: args.contains("-seedSettings"),
+                            advanced: args.contains("-expectAdvanced"), model: model) }
+                } catch { ReleaseChecks.result("FAIL \(error)") }
+                return
+            }
             if args.contains("-demo") {
                 demo = true
                 options = Options()
@@ -308,6 +316,11 @@ struct CameraScreen: View {
                     demoFace = args.contains("-split") ? .split : .bubble
                     demoRear = Smoke.preview(front: false, turn: model.turn)
                     demoFront = Smoke.preview(front: true, turn: model.turn)
+                }
+                if args.contains("-compare") {
+                    try? await Task.sleep(for: .seconds(1))
+                    let correct = UserDefaults.standard.bool(forKey: Options.advancedKey) == args.contains("-expectAdvanced")
+                    ReleaseChecks.result(correct && recording ? "PASS live" : "FAIL live")
                 }
                 return
             }
@@ -782,7 +795,7 @@ struct CameraScreen: View {
     private var liveHUD: some View {
         let active = recording
         let take = active && !demo ? model.info : Take(
-            dual: front != nil, turn: model.turn, date: .now,
+            dual: front != nil, turn: model.turn, date: demo ? Date(timeIntervalSince1970: 1_800_000_000) : .now,
             zoom: (model.camera?.base ?? 1) * model.factor, targetName: model.targetName)
         let appearance = take.appearance ?? options.recordingAppearance(host: model.host)
         let plan = Plan(take: take, options: appearance, layout: take.initialLayout, cut: Cut())
@@ -800,7 +813,7 @@ struct CameraScreen: View {
                     defer { UIGraphicsPopContext() }
                     plan.drawStats(.fixed, canvas: canvas, standby: !active)
                     plan.drawStats(.timer, elapsed: elapsed, canvas: canvas)
-                    plan.drawStats(.clock, elapsed: tick.date.timeIntervalSince(take.date), canvas: canvas)
+                    plan.drawStats(.clock, elapsed: demo ? elapsed : tick.date.timeIntervalSince(take.date), canvas: canvas)
                     target?.draw(at: plan.targetOrigin)
                 }
             }

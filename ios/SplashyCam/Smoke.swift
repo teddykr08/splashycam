@@ -580,6 +580,14 @@ enum Smoke {
             var testTake = Take(dual: true)
             let hostCapture = CommandLine.arguments.contains("-hostCapture")
             let defaults = Options.load()
+            if CommandLine.arguments.contains("-compare") {
+                var fixture = Options()
+                fixture.sightEnabled = CommandLine.arguments.contains("-scopeReview")
+                fixture.face = .bubble
+                testTake.date = ReleaseChecks.date
+                testTake.appearance = fixture.recordingAppearance(host: nil)
+                if fixture.scope { testTake.scope = ScopeRecording(sight: Sight(x: 0, y: 0), field: 90, zoom: 1) }
+            }
             if hostCapture {
                 // Use settings from the real host entry screen with synthetic camera inputs.
                 guard let host = model.host, !host.differs(from: defaults),
@@ -651,6 +659,12 @@ enum Smoke {
                 return
             }
             let source: URL = try await withCheckedThrowingContinuation { c in movie.finish { c.resume(with: $0) } }
+            if CommandLine.arguments.contains("-compare") {
+                model.info = testTake
+                model.clip = source
+                model.state = .review
+                return
+            }
             try await checkRecent(source)
             // Add a generated tone to exercise audio retiming without using a microphone.
             let audioURL = try Clips.destination().deletingPathExtension().appendingPathExtension("caf")

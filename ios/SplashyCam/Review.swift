@@ -796,6 +796,12 @@ struct Review: View {
                 }
                 resumePosition = nil
                 loading = false
+                #if DEBUG && targetEnvironment(simulator)
+                if CommandLine.arguments.contains("-compare") {
+                    do { try await ReleaseChecks.export(plan, url: url, advanced: advanced) }
+                    catch { ReleaseChecks.result("FAIL \(error)") }
+                }
+                #endif
                 if action == .play && token == 0 { playback() }
                 if action == .save && !autoSaveStarted {
                     autoSaveStarted = true
