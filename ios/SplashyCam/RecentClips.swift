@@ -97,6 +97,7 @@ struct RecentClips {
                 try await Self.repairSilentFragments(asset, duration: seconds)
                 var take = clip.take
                 take.stopNotice = "Recovered after interruption. The end may be missing."
+                take.interrupted = true
                 try JSONEncoder().encode(take).write(to: clip.id.appendingPathComponent("take.json"), options: .atomic)
                 _ = try commit(clip.url)
             }
@@ -169,5 +170,56 @@ struct RecentClips {
         try? URL.applicationSupportDirectory.deletingLastPathComponent()
             .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             .volumeAvailableCapacityForImportantUsage
+    }
+}
+
+import Photos
+
+extension RecentClip {
+    var acknowledged: URL { id.appendingPathComponent("acknowledged") }
+    var delivery: URL { id.appendingPathComponent("photos") }
+    var status: String? { try? String(contentsOf: delivery, encoding: .utf8) }
+
+    func interruptedPlan() async throws -> Plan {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw Failure("Missing video.")
+        }
+        let length = try await track.load(.timeRange).duration.seconds
+        let appearance = take.appearance ?? Options()
+        return Plan(take: take, options: appearance, layout: take.initialLayout,
+                    cut: Cut(end: length), handheldCrosshair: take.scope == nil && appearance.decoration)
+    }
+
+    // Add-only access cannot look up an asset after a process kill. Record the
+    // handoff before submitting and never silently replay an uncertain import.
+    func deliver() async throws {
+        guard !FileManager.default.fileExists(atPath: delivery.path) else { return }
+        let plan = try await interruptedPlan()
+        let main = try await plan.export(url)
+        defer { try? FileManager.default.removeItem(at: main) }
+        var files = [main]
+        defer { for file in files.dropFirst() { try? FileManager.default.removeItem(at: file) } }
+        if plan.options.saveCleanCopy {
+            try await plan.saveCleanCopy(url) { copy in
+                let staged = try Clips.destination()
+                try FileManager.default.moveItem(at: copy, to: staged)
+                files.append(staged)
+            }
+        }
+        try Task.checkCancellation()
+        let imports = files
+        try "submitting".write(to: delivery, atomically: true, encoding: .utf8)
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                for file in imports {
+                    PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: file, options: nil)
+                }
+            }
+        } catch {
+            try FileManager.default.removeItem(at: delivery)
+            throw error
+        }
+        try "saved".write(to: delivery, atomically: true, encoding: .utf8)
     }
 }

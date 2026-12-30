@@ -158,7 +158,7 @@ struct CameraScreen: View {
                 Review(action: model.action, url: url, take: model.info, options: reviewOptions, model: model, endingMissing: model.endingMissing, done: {
                     model.clip = nil
                     model.refreshRecent()
-                    Clips.clear()
+                    if model.delivering.isEmpty { Clips.clear() }
                     if model.action != nil {
                         model.settings = true
                         model.showingRecent = true
@@ -213,7 +213,37 @@ struct CameraScreen: View {
                 camera
             }
         }
+        .overlay(alignment: .top) {
+            if let item = model.recovered, phase == .active, !recording,
+               model.state == .idle || model.state == .unavailable {
+                VStack(spacing: 6) {
+                    Text("we saved your clip").font(.headlineBrand(22))
+                    Text("In Recent clips · " + (model.deliveryMessages[item.url] ?? "Photos save pending"))
+                        .font(.brandDetail).multilineTextAlignment(.center)
+                    HStack {
+                        Button("Open clip") {
+                            model.acknowledge(item)
+                            model.reopen(item, action: .play)
+                        }.buttonStyle(SplashButton(fill: .sky))
+                        Button("Done") { model.acknowledge(item) }.buttonStyle(SplashButton())
+                    }
+                }.padding(12).foregroundStyle(Color.navy).cardSurface().padding()
+            }
+        }
         .statusBarHidden()
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
+            if (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue {
+                model.stop(notice: "Audio was interrupted.")
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
+            if ProcessInfo.processInfo.thermalState == .critical {
+                model.stop(notice: "Recording stopped to let the phone cool down.")
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+            model.background()
+        }
         .onChange(of: keepAwake, initial: true) { _, awake in
             UIApplication.shared.isIdleTimerDisabled = awake
         }
@@ -286,11 +316,13 @@ struct CameraScreen: View {
                 return
             }
             #endif
+            model.resumeDeliveries()
             if openOnLaunch { await model.open(options) }
         }
         .onChange(of: phase, initial: true) { _, value in
             model.setSceneReady(value == .active)
             if value == .background { model.background() }
+            if value == .active { model.resumeDeliveries() }
             if value == .active && !model.active {
                 model.active = true
                 if !needsSetup && !model.settings && [.loading, .unavailable].contains(model.state) { restart() }

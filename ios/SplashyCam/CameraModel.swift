@@ -1,4 +1,5 @@
 import Combine
+import Photos
 import SwiftUI
 import CoreMotion
 import AVFoundation
@@ -129,6 +130,72 @@ final class CameraModel: ObservableObject {
     @Published var recentError = ""
     private var finishTask = UIBackgroundTaskIdentifier.invalid
 
+    @Published var recovered: RecentClip?
+    @Published private(set) var delivering = Set<URL>()
+    @Published private(set) var deliveryMessages = [URL: String]()
+    private var draining = false
+    private var retryRequested = false
+
+    func acknowledge(_ item: RecentClip) {
+        try? Data().write(to: item.acknowledged, options: .atomic)
+        recovered = nil
+    }
+
+    func resumeDeliveries() {
+        let interrupted = recent.filter { $0.take.interrupted == true }
+        if sceneReady && recovered == nil {
+            recovered = interrupted.first { !FileManager.default.fileExists(atPath: $0.acknowledged.path) }
+        }
+        guard !interrupted.isEmpty else { return }
+        if draining { retryRequested = true; return }
+        draining = true
+        Task {
+            defer {
+                draining = false
+                if retryRequested { retryRequested = false; resumeDeliveries() }
+            }
+            for item in interrupted where FileManager.default.fileExists(atPath: item.url.path) {
+                await deliver(item)
+            }
+        }
+    }
+
+    func deliver(_ item: RecentClip) async {
+        guard item.take.interrupted == true, delivering.insert(item.url).inserted else { return }
+        defer { delivering.remove(item.url) }
+        if let status = item.status {
+            deliveryMessages[item.url] = status == "saved" ? "Saved to Photos" : "Check Photos before saving another copy."
+            return
+        }
+        var permission = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        if permission == .notDetermined && sceneReady && UIApplication.shared.applicationState == .active {
+            permission = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        }
+        guard permission == .authorized else {
+            deliveryMessages[item.url] = "Allow Photos access to finish saving."
+            return
+        }
+        deliveryMessages[item.url] = "Saving to Photos…"
+        let task = Task { try await item.deliver() }
+        let token = UIApplication.shared.beginBackgroundTask(withName: "Save interrupted clip") { task.cancel() }
+        defer { if token != .invalid { UIApplication.shared.endBackgroundTask(token) } }
+        do {
+            try await task.value
+            deliveryMessages[item.url] = "Saved to Photos"
+        } catch {
+            deliveryMessages[item.url] = "Photos save pending. Free space if needed and reopen the app."
+        }
+    }
+
+    private func returnAfterInterruption() async {
+        transitionFeed = nil
+        clip = nil
+        state = .loading
+        resumeDeliveries()
+        if active && sceneReady { await open(preferences) }
+        else { active = false }
+    }
+
     func refreshRecent() {
         do {
             recent = try RecentClips.shared.list(protecting: clip)
@@ -204,6 +271,7 @@ final class CameraModel: ObservableObject {
     func setSceneReady(_ ready: Bool) {
         sceneReady = ready
         if !ready {
+            stop(notice: "Recording stopped when the app became inactive.")
             lift = Lift()
             // An ongoing automatic take must still stop on lowering.
             lift.armed = automatic && (state == .recording || state == .starting)
@@ -395,6 +463,10 @@ final class CameraModel: ObservableObject {
     func start(auto: Bool) {
         guard enabled, let camera, state == .idle else { return }
         guard checkStorage() else { return }
+        guard ProcessInfo.processInfo.thermalState != .critical else {
+            fail(Failure("Let your iPhone cool down before recording again."))
+            return
+        }
         action = nil
         endingMissing = false
         state = .starting
@@ -451,6 +523,10 @@ final class CameraModel: ObservableObject {
                 switch result {
                 case .success(let url):
                     if let saved = self.recent.first(where: { $0.url == url }) { self.info = saved.take }
+                    if notice != nil {
+                        await self.returnAfterInterruption()
+                        return
+                    }
                     self.clip = url
                     if self.endingPending && self.active {
                         self.endFinishTask()
@@ -468,6 +544,13 @@ final class CameraModel: ObservableObject {
                     if self.active { await self.open(self.preferences) }
                 case .failure(let error):
                     self.endingPending = false
+                    let previous = Set(self.recent.map(\.id))
+                    try? await RecentClips.shared.recover()
+                    self.refreshRecent()
+                    if self.recent.contains(where: { !previous.contains($0.id) && $0.take.interrupted == true }) {
+                        await self.returnAfterInterruption()
+                        return
+                    }
                     self.fail(Failure([notice, error.localizedDescription, "Reopen Splashy Cam and check Recent clips for a partial recording."].compactMap { $0 }.joined(separator: " ")))
                 }
             }
@@ -542,7 +625,7 @@ final class CameraModel: ObservableObject {
 
     private func fail(_ error: Error) {
         close()
-        Clips.clear()
+        if delivering.isEmpty { Clips.clear() }
         state = .unavailable
         problem = error.localizedDescription
     }

@@ -529,6 +529,7 @@ struct RecentList: View {
                     ForEach(model.recent) { item in
                         VStack(alignment: .leading, spacing: 10) {
                             RecentSummary(item: item)
+                            if let message = model.deliveryMessages[item.url] { Text(message).font(.brandDetail) }
                             let actions = typeSize >= .xxLarge ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
                             actions {
                                 Button { model.reopen(item, action: .play) } label: {
@@ -543,7 +544,7 @@ struct RecentList: View {
                             }.buttonStyle(SplashButton(fill: .sky, compact: true))
                             Button(role: .destructive) { deleting = item } label: {
                                 Text("Delete now").frame(minHeight: 44).contentShape(Rectangle())
-                            }.foregroundStyle(Color.warning)
+                            }.foregroundStyle(Color.warning).disabled(model.delivering.contains(item.url))
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(16).cardSurface()
                     }
                 }.padding()

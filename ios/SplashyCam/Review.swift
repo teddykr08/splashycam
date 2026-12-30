@@ -14,7 +14,7 @@ struct Review: View {
     let url: URL
     let take: Take
     @State var options: Options
-    let model: CameraModel
+    @ObservedObject var model: CameraModel
     @State private var enteredTarget: String?
     @State private var targetDraft = ""
     @State private var askingTarget = false
@@ -53,7 +53,11 @@ struct Review: View {
     @State private var savedVersion: Edits?
     @State private var sharedVersion: Edits?
     @State private var sharing = false
-    private var saved: Bool { edits == savedVersion }
+    @State private var initialEdits: Edits?
+    private var interruptedOriginal: Bool { take.interrupted == true && edits == initialEdits }
+    private var saved: Bool {
+        edits == savedVersion || (interruptedOriginal && model.recent.first { $0.url == url }?.status == "saved")
+    }
     @State private var retryingCopy = false
     @State private var copyFailed = false
     @State private var missingCopy = false
@@ -399,6 +403,7 @@ struct Review: View {
     @ViewBuilder private var notices: some View {
         Group {
             if endingMissing { Text("Selfie ending unavailable. Your main clip is safe.") }
+            if let message = model.deliveryMessages[url] { Text(message) }
             if let notice = take.stopNotice { Text(notice) }
             if silent { Text("This clip has no audio.") }
         }.font(.brandDetail).foregroundStyle(Color.warning)
@@ -468,7 +473,7 @@ struct Review: View {
                 .font(.headlineBrand(editing ? 20 : 22)).frame(maxWidth: .infinity, minHeight: editing ? 50 : 54)
         }.buttonStyle(SplashButton(fill: saved ? .sky : .tangerine))
             .accessibilityLabel(saved ? "Saved to Photos" : "Save to Photos")
-            .disabled(saved || loading || duration == 0)
+            .disabled(saved || loading || duration == 0 || (interruptedOriginal && model.delivering.contains(url)))
     }
 
     private var formatPicker: some View {
@@ -759,6 +764,7 @@ struct Review: View {
                     cut = Cut(start: 0, end: length, from: length / 2 - halfSpan, to: length / 2 + halfSpan)
                     layout = take.initialLayout
                     lastFrontLayout = layout.split ? .split : .bubble
+                    initialEdits = edits
                     editing = action == .edit
                     #if DEBUG && targetEnvironment(simulator)
                     if CommandLine.arguments.contains("-timing") { editing = true }
@@ -834,6 +840,10 @@ struct Review: View {
     func save(omitEnding: Bool = false, shareOnly: Bool = false, skipTarget: Bool = false) {
         guard !busy else { return }
         pause()
+        if !shareOnly && interruptedOriginal, let item = model.recent.first(where: { $0.url == url }) {
+            Task { await model.deliver(item) }
+            return
+        }
         if !shareOnly && !skipTarget && options.askForTarget == true && target.isEmpty {
             targetDraft = ""
             askingTarget = true

@@ -13,6 +13,7 @@ struct Take: Codable {
     var frontEnd: Double?
     var appearance: Options?
     var stopNotice: String?
+    var interrupted: Bool?
 
     var initialLayout: Layout {
         guard dual, frontEnd != 0 else { return .stats }

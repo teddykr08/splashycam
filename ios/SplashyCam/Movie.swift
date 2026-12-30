@@ -157,6 +157,7 @@ final class Movie {
             return
         }
         take.stopNotice = notice
+        take.interrupted = notice != nil
         video.markAsFinished()
         audio.markAsFinished()
         writer.finishWriting { [self] in
