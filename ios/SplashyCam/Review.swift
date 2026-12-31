@@ -489,7 +489,7 @@ struct Review: View {
                         Group {
                             if let thumbnail {
                                 let picture = Image(uiImage: thumbnail).resizable()
-                                if plan.scoped {
+                                if plan.scoped && wide == (take.turn != 0) {
                                     picture.scaledToFill()
                                 } else {
                                     picture.scaledToFit()

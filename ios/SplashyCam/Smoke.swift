@@ -414,7 +414,7 @@ enum Smoke {
             if dual {
                 for layout in [Layout.bubble, .reaction, .stats] {
                     let plan = Plan(take: take, options: options, layout: layout, cut: Cut(end: 0.5),
-                                    wideOverride: turn == -1)
+                                    wideOverride: turn == -1 || (turn == 0 && layout != .reaction))
                     let output = try await plan.export(url)
                     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: output))
                     generator.requestedTimeToleranceBefore = .zero
@@ -424,6 +424,22 @@ enum Smoke {
                         let image = CIImage(cgImage: cg)
                         let picture = plan.rearPanel
                         try check(image, CGPoint(x: picture.midX, y: picture.midY))
+                        if layout == .stats && plan.switchedFormat {
+                            // REC belongs inside the fitted picture, away from the old canvas corner.
+                            let k: CGFloat = 1080.0 / 1920
+                            let x = (turn == 0 ? (1920 - 1080 * k) / 2 : 0) + 115 * k
+                            let y = (turn == 0 ? 1080 : (1920 + 1080 * k) / 2) - 131 * k
+                            func red(_ x: CGFloat, _ y: CGFloat) -> UInt8 {
+                                var pixel = [UInt8](repeating: 0, count: 4)
+                                context.render(image, toBitmap: &pixel, rowBytes: 4,
+                                               bounds: CGRect(x: x, y: y, width: 1, height: 1),
+                                               format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                                return pixel[0]
+                            }
+                            guard red(x, y) > 180, red(115, plan.size.height - 131) < 80 else {
+                                throw Failure("HUD outside the fitted video at turn \(turn)")
+                            }
+                        }
                         let rect = layout.split ? plan.lower : plan.bubbleRect
                         var pixel = [UInt8](repeating: 0, count: 4)
                         context.render(image, toBitmap: &pixel, rowBytes: 4,
@@ -473,7 +489,25 @@ enum Smoke {
                     let point = full ? (turn == 0 ? CGPoint(x: 585, y: 810) :
                         CGPoint(x: 960 + 150 * turn, y: 540 + 45 * turn)) :
                         CGPoint(x: plan.size.width / 2, y: plan.size.height / 2)
-                    try check(CIImage(cgImage: cg), point)
+                    let image = CIImage(cgImage: cg)
+                    try check(image, point)
+                    if !full && wide != (turn != 0) {
+                        // The blue fixture should be darker outside the fitted 1080 × 607.5 shot.
+                        func blue(_ offset: CGFloat) -> UInt8 {
+                            let sample = CGPoint(x: point.x + (wide ? offset : 0), y: point.y + (wide ? 0 : offset))
+                            var pixel = [UInt8](repeating: 0, count: 4)
+                            context.render(image, toBitmap: &pixel, rowBytes: 4,
+                                           bounds: CGRect(origin: sample, size: CGSize(width: 1, height: 1)),
+                                           format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                            return pixel[2]
+                        }
+                        for sign: CGFloat in [-1, 1] {
+                            let padding = Int(blue(sign * 330))
+                            guard padding > 100, Int(blue(sign * 280)) > padding + 12 else {
+                                throw Failure("Missing Scope padding at turn \(turn), wide \(wide)")
+                            }
+                        }
+                    }
                 }
             }
         }

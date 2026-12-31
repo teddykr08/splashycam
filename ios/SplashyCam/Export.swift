@@ -76,6 +76,7 @@ struct Plan {
     var ending: Ending?
     var scoped: Bool { take.scope != nil && !original && !full }
     var wide: Bool { original ? take.turn != 0 : wideOverride ?? (take.scope == nil && take.turn != 0) }
+    var switchedFormat: Bool { wide != (take.turn != 0) }
     var handheldCrosshair = false
     var hasFace: Bool { take.dual && cut.start < (take.frontEnd ?? .infinity) }
     var size: CGSize { wide ? CGSize(width: 1920, height: 1080) : CGSize(width: 1080, height: 1920) }
@@ -89,6 +90,23 @@ struct Plan {
              : CGRect(x: 0, y: 300, width: 1080, height: 608)
     }
     var rearPanel: CGRect { !original && layout.split ? upper : CGRect(origin: .zero, size: size) }
+
+    // Draw every HUD layer in recording coordinates, then fit it exactly like the video.
+    // Split has its own two panels and a dedicated metrics footer.
+    var hudPlan: Plan {
+        guard switchedFormat, !layout.split else { return self }
+        var native = self
+        native.wideOverride = take.turn != 0
+        return native
+    }
+
+    var hudTransform: CGAffineTransform {
+        let source = hudPlan.size
+        let scale = min(size.width / source.width, size.height / source.height)
+        return CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                 tx: (size.width - source.width * scale) / 2,
+                                 ty: (size.height - source.height * scale) / 2)
+    }
 
     // Movie stores each camera as 9:16. Calibration is angular, so the
     // normalized shift is identical at every recording resolution and zoom.
@@ -269,7 +287,9 @@ struct Plan {
             CGAffineTransform(translationX: stats ? 84 : 82, y: stats ? 80 : 79))
     }
 
-    var bubbleRect: CGRect {
+    var bubbleRect: CGRect { hudPlan.nativeBubbleRect.applying(hudTransform) }
+
+    private var nativeBubbleRect: CGRect {
         // Leave the timer above the face and the metrics below it.
         if take.scope != nil {
             let picture = rearPanel
@@ -462,35 +482,39 @@ final class FrameRecipe: NSObject, AVVideoCompositionInstructionProtocol, @unche
         trackID = start == .zero ? 1 : 3
         containsTweening = trackID == 3
         self.plan = plan
+        let hud = plan.hudPlan
+        func placed(_ image: CIImage?) -> CIImage? {
+            image?.transformed(by: plan.hudTransform)
+        }
         if trackID == 3 {
-            var clean = plan
+            var clean = hud
             clean.layout = .clean
             clean.options.decoration = false
-            overlay = clean.graphics()
+            overlay = placed(clean.graphics())
         } else {
-            overlay = plan.graphics()
+            overlay = placed(hud.graphics())
         }
         if trackID == 1 && plan.take.frontEnd != nil && plan.layout.usesStats && !plan.original {
-            var rear = plan
+            var rear = hud
             if !plan.layout.split { rear.layout = .stats }
             rear.take.dual = false
-            rearOverlay = rear.graphics()
+            rearOverlay = placed(rear.graphics())
         } else { rearOverlay = nil }
         // Build the two speed labels once, even when the front feed cuts out mid-clip.
         if trackID == 1 && plan.layout.usesStats && plan.cut.speed != 1 && plan.options.shows(.speed) {
-            var normal = plan
+            var normal = hud
             normal.cut.speed = 1
-            normalOverlay = normal.graphics()
+            normalOverlay = placed(normal.graphics())
             if rearOverlay != nil {
                 normal.take.dual = false
                 if !plan.layout.split { normal.layout = .stats }
-                normalRearOverlay = normal.graphics()
+                normalRearOverlay = placed(normal.graphics())
             } else { normalRearOverlay = nil }
         } else {
             normalOverlay = nil
             normalRearOverlay = nil
         }
-        target = plan.targetBadge()
+        target = placed(hud.targetBadge())
         timeRange = CMTimeRange(start: start, duration: duration)
         requiredSourceTrackIDs = [NSNumber(value:trackID)]
     }
@@ -516,12 +540,13 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
         var result = image
         if recipe.trackID == 1 && plan.layout.usesStats && !plan.original && plan.options.timer {
             let tick = Int(elapsed * 10)
-            if timer?.tick != tick { timer = (tick, plan.timerPatch(elapsed: elapsed)) }
+            if timer?.tick != tick { timer = (tick, plan.hudPlan.timerPatch(elapsed: elapsed).transformed(by: plan.hudTransform)) }
             if let timer { result = timer.image.composited(over: result) }
         }
         if !plan.original && plan.options.showTimestamp {
             let second = Int(plan.take.date.timeIntervalSince1970 + elapsed)
-            if clock?.second != second { clock = (second, plan.timestamp(elapsed: elapsed, endingFrame: recipe.trackID == 3)) }
+            if clock?.second != second { clock = (second, plan.hudPlan.timestamp(elapsed: elapsed, endingFrame: recipe.trackID == 3)
+                    .transformed(by: plan.hudTransform)) }
             if let clock { result = clock.image.composited(over: result) }
         }
         return result
@@ -591,9 +616,9 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
                         if plan.layout.split {
                             let soft = fill(face, bounds).clampedToExtent().applyingGaussianBlur(sigma: 32)
                                 .cropped(to: bounds).applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.22])
-                            result = fill(face, plan.upper).composited(over: soft)
+                            result = (plan.switchedFormat ? fit(face, plan.upper) : fill(face, plan.upper)).composited(over: soft)
                         } else {
-                            result = fill(face, bounds)
+                            result = fit(face, bounds)
                         }
                     }
                     if let overlay = recipe.overlay { result = overlay.composited(over: result) }
@@ -604,7 +629,19 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
                 }
                 let back = camera(buffer)
                 let panel = plan.rearPanel
-                var result = plan.scoped ? fill(back, panel) : fit(back, panel)
+                var result: CIImage
+                if plan.scoped && plan.switchedFormat {
+                    // Reproduce the original Scope framing before fitting it into the new canvas.
+                    // A calibrated landscape window can be nearly square.
+                    let aspect: CGFloat = plan.take.turn == 0 ? 9.0 / 16 : 16.0 / 9
+                    let extent = back.extent
+                    let width = min(extent.width, extent.height * aspect)
+                    let height = width / aspect
+                    let native = extent.insetBy(dx: (extent.width - width) / 2, dy: (extent.height - height) / 2)
+                    result = fit(back.cropped(to: native), panel)
+                } else {
+                    result = plan.scoped ? fill(back, panel) : fit(back, panel)
+                }
                 if !plan.original && plan.layout.split {
                     let base = CIImage(color: CIColor(red: 0.04, green: 0.11, blue: 0.18)).cropped(to: bounds)
                     result = result.composited(over: base)
@@ -615,7 +652,7 @@ final class ClipRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
                             .cropped(to: plan.lower).applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.18])
                     } else {
                         let face = camera(buffer, front: true)
-                        front = plan.take.turn == 0 ? fit(face, plan.lower) : fill(face, plan.lower)
+                        front = plan.take.turn == 0 || plan.switchedFormat ? fit(face, plan.lower) : fill(face, plan.lower)
                     }
                     result = front.composited(over: result)
                 } else if !plan.original && plan.layout == .bubble && plan.take.dual && !rearOnly {
