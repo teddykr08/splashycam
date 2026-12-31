@@ -137,20 +137,6 @@ final class Capture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSamp
     var base: CGFloat { ultra ? 0.5 : lens == "tele" ? Self.teleZoom ?? 3 : 1 }
     var maxZoom: CGFloat { 6 / base }
     private var framing: SightCrop?
-    struct Viewport: Equatable {
-        let view: CGSize
-        let sideways: Bool
-        let panel: CGSize
-        func preview(_ available: CGRect) -> ScopeGuide.Preview {
-            ScopeGuide.Preview(available: available, view: view, sideways: sideways, panel: panel)
-        }
-    }
-    private var viewport: Viewport?
-    func setViewport(_ value: Viewport?) {
-        frames.async { [self] in
-            viewport = value.flatMap { $0.view.width > 0 && $0.view.height > 0 ? $0 : nil }
-        }
-    }
     func crop(zoom: CGFloat, sight: Sight?, turn: Int? = nil) -> SightCrop {
         let format = rear.activeFormat
         let d = format.formatDescription.dimensions
@@ -442,8 +428,7 @@ final class Capture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSamp
         let source = image
         if !isFront {
             if scope, let framing {
-                let window = viewport?.preview(framing.available(from: source.extent)).window
-                    ?? framing.window(from: source.extent)
+                let window = framing.window(from: source.extent)
                 image = CameraFrame.scopePreview(source, window: window)
             } else {
                 image = CameraFrame.render(source, width: min(width, 1080), crop: framing)

@@ -55,11 +55,11 @@ final class CameraModel: ObservableObject {
     private var preferences = Options()
     var sightKey: String { "\(Sight.model).\(camera?.lens ?? "main").\(turn)" }
 
-    var scopeAvailable: CGRect {
-        guard let camera else { return CGRect(x: 0, y: 0, width: 1080, height: 1920) }
+    var scopeWindow: CGSize {
+        guard let camera else { return CGSize(width: 1080, height: 960) }
         let angle = preferences.sights?[sightKey] ?? Sight.automatic(lens: camera.lens, turn: turn)
         let crop = camera.crop(zoom: factor, sight: angle, turn: turn)
-        return crop.available(from: CGRect(origin: .zero, size: crop.size))
+        return crop.window(from: CGRect(origin: .zero, size: crop.size)).size
     }
 
     func refreshSight(_ options: Options? = nil) {

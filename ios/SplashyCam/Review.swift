@@ -84,6 +84,7 @@ struct Review: View {
     @State private var generation = 0
     @State private var wideOverride: Bool?
     @State private var resumePosition: CMTime?
+    @State private var thumbnail: UIImage?
     @State private var endingFailed = false
     @State private var saveFailed = false
     @State private var expanded = false
@@ -485,7 +486,20 @@ struct Review: View {
                     refresh()
                 } label: {
                     VStack(spacing: 3) {
-                        LayoutPicture(plan: plan, url: url, choice: layout, wide: wide)
+                        Group {
+                            if let thumbnail {
+                                let picture = Image(uiImage: thumbnail).resizable()
+                                if plan.scoped {
+                                    picture.scaledToFill()
+                                } else {
+                                    picture.scaledToFit()
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .background { picture.scaledToFill().blur(radius: 3).brightness(-0.15) }
+                                }
+                            } else {
+                                LayoutPicture(choice: .clean, wide: wide, compact: true)
+                            }
+                        }
                         .frame(width: wide ? 57 : 18, height: 32).clipped()
                         .overlay(Rectangle().strokeBorder(Color.navy, lineWidth: 1))
                         Text(wide ? "landscape" : "vertical").font(.headlineBrand(16))
@@ -497,6 +511,16 @@ struct Review: View {
                     }
                     .sticker(RoundedRectangle(cornerRadius: 14), fill: selected ? .sky : .white, depth: 2, line: 2)
                 }.accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }.task(id: url) {
+            guard thumbnail == nil else { return }
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.maximumSize = CGSize(width: 320, height: 320)
+            guard let frame = try? await generator.image(at: .zero).image, !Task.isCancelled else { return }
+            // Dual movies pack the rear and front side by side.
+            let rect = CGRect(x: 0, y: 0, width: frame.width / (take.dual ? 2 : 1), height: frame.height)
+            if let rear = frame.cropping(to: rect) {
+                thumbnail = UIImage(cgImage: rear, scale: 1, orientation: take.turn == 0 ? .up : (take.turn > 0 ? .left : .right))
             }
         }
     }
@@ -550,8 +574,7 @@ struct Review: View {
                         refresh()
                     } label: {
                         VStack(spacing: 4) {
-                            LayoutPicture(plan: plan, url: url, choice: choice, wide: plan.wide)
-                                .frame(height: compact ? 32 : 42)
+                            LayoutPicture(choice: choice, wide: plan.wide, compact: compact)
                             Text(choice.split ? "split" : choice.rawValue)
                                 .font(.headlineBrand(16)).lineLimit(1).minimumScaleFactor(0.7)
                         }.padding(compact ? 4 : 6).frame(maxWidth: .infinity)
@@ -561,7 +584,7 @@ struct Review: View {
                 }
             }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             if advanced { formatPicker }
-            if take.scope != nil || take.turn != 0 {
+            if take.scope != nil {
                 SplashSegments("Framing", selection: $full, [(false, "scope"), (true, "full")])
                     .onChange(of: full) { _, _ in refresh() }
             }
@@ -954,43 +977,34 @@ private struct PlayerSurface: UIViewRepresentable {
 }
 
 private struct LayoutPicture: View {
-    let plan: Plan
-    let url: URL
     let choice: Layout
-    let wide: Bool
-    @State private var thumbnail: UIImage?
-
-    private struct Key: Equatable {
-        let url: URL
-        let choice: Layout
-        let wide, full: Bool
-        let start: Double
-        let options: Options
-        let name: String?
-    }
+    let wide, compact: Bool
 
     var body: some View {
-        Color.black.aspectRatio(wide ? 16.0/9 : 9.0/16, contentMode: .fit)
-            .overlay {
-                if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFit() }
+        let direction = wide ? AnyLayout(HStackLayout(spacing: 1)) : AnyLayout(VStackLayout(spacing: 1))
+        direction {
+            LinearGradient(colors: [.sky, .cream], startPoint: .top, endPoint: .bottom)
+                .overlay(alignment: .bottom) {
+                    Image(systemName: "mountain.2.fill").resizable().foregroundStyle(Color.navy)
+                        .frame(maxHeight: choice.split ? 10 : 20)
+                }
+            if choice.split {
+                Color.cream.overlay { Image(systemName: "person.fill").font(.system(size: 13)) }
             }
-            .accessibilityHidden(true)
-            .task(id: Key(url: url, choice: choice, wide: wide, full: plan.full,
-                          start: plan.cut.start, options: plan.options, name: plan.take.targetName)) {
-                var sample = plan
-                sample.layout = choice
-                sample.wideOverride = wide
-                sample.ending = nil
-                guard sample.cut.end > sample.cut.start else { return }
-                do {
-                    try await Task.sleep(for: .milliseconds(120))
-                    let (asset, composition) = try await sample.make(url)
-                    let generator = AVAssetImageGenerator(asset: asset)
-                    generator.videoComposition = composition
-                    generator.maximumSize = CGSize(width: 192, height: 192)
-                    let image = try await generator.image(at: .zero).image
-                    if !Task.isCancelled { thumbnail = UIImage(cgImage: image) }
-                } catch { if !Task.isCancelled { thumbnail = nil } }
+        }
+        .overlay(alignment: .topTrailing) {
+            if choice == .bubble {
+                Image(systemName: "person.circle.fill").font(.system(size: 18))
+                    .background(.white, in: Circle()).padding(2)
             }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if choice.usesStats {
+                Text("00:07").font(.system(size: 7, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white).padding(2).background(Color.navy)
+            }
+        }
+        .frame(height: compact ? 32 : 42).clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityHidden(true)
     }
 }

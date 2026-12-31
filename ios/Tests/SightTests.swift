@@ -65,7 +65,7 @@ struct SightTests {
                 for factor: CGFloat in [1, 2] {
                     let saved = SightCrop(size: sensor, field: 70, zoom: factor, sight: angle, turn: turn)
                     for export in [false, true] {
-                        let rect = export ? saved.available(from: bounds) : saved.window(from: bounds)
+                        let rect = saved.window(from: bounds, portraitExport: export && turn == 0)
                         precondition(abs(rect.midX - x) < 1e-6 && abs(rect.midY - y) < 1e-6)
                         precondition(bounds.insetBy(dx: -0.001, dy: -0.001).contains(rect))
                     }
@@ -79,21 +79,18 @@ struct SightTests {
         }
         let off = SightCrop(size: sensor, field: 70, zoom: 1, sight: nil)
         precondition(off.shift == .zero && off.scale == 1)
-        let sensor4K = CGRect(x: 0, y: 0, width: 2160, height: 3840)
-        for sideways in [true, false] {
-            for wide in [true, false] {
-                let panel = ScopeGuide.box(wide: wide).size
-                let view = sideways ? CGSize(width: 844, height: 390) : CGSize(width: 390, height: 844)
-                let preview = ScopeGuide.Preview(available: sensor4K, view: view, sideways: sideways, panel: panel)
-                let gate = preview.guide
-                let k = preview.window.width / (sideways ? view.height : view.width)
-                let cut = CGSize(width: gate.width*k, height: gate.height*k)
-                precondition(abs(cut.width/cut.height - panel.width/panel.height) < 1e-6)
-                precondition(abs(gate.midX-view.width/2) < 1e-6 && abs(gate.midY-view.height/2) < 1e-6)
-                precondition(gate.width <= view.width+0.001 && gate.height <= view.height+0.001)
-                if !wide {
-                    precondition(abs(cut.width - (sideways ? 1944 : 2160)) < 1e-6)
-                    precondition(abs(cut.height - (sideways ? 2160 : 2400)) < 1e-6)
+        let window = CGSize(width: 1080, height: 960)
+        let view = CGSize(width: 960, height: 1080)
+        let tall = ScopeGuide.rect(view: view, window: window, wide: false, split: false)
+        precondition(abs(tall.width - 607.5) < 0.001 && tall.midX == 480 && tall.height == 1080)
+        let wide = ScopeGuide.rect(view: view, window: window, wide: true, split: false)
+        precondition(wide.width == 960 && wide.height == 540 && wide.midY == 540)
+        for screen in [CGSize(width: 667, height: 375), CGSize(width: 478, height: 440)] {
+            for split in [true, false] {
+                for wide in [true, false] {
+                    let gate = ScopeGuide.rect(view: screen, window: window, wide: wide, split: split)
+                    precondition(CGRect(origin: .zero, size: screen).contains(gate))
+                    precondition(abs(gate.midX - screen.width/2) < 0.001 && abs(gate.midY - screen.height/2) < 0.001)
                 }
             }
         }

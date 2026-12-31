@@ -57,7 +57,6 @@ run() {
     done
     echo "Timed out waiting for $*"; exit 1
 }
-run -checkMovie -checkBox
 run -checkMovie -checkHostSave
 for mode in basic advanced; do
     flag=''
