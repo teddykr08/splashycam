@@ -372,22 +372,27 @@ struct CameraScreen: View {
     private var scoped: Bool { options.scope && model.state != .unavailable }
 
     @ViewBuilder private var scopeGuide: some View {
-        if scoped && sideways && !model.zeroing && options.exportFull != true && options.exportWide != true && (canEdit || recording) {
-            let split = front != nil && (options.exportLayout?.split ?? (options.frontLayout == .split))
-            let source = model.scopeWindow
+        if scoped && !model.zeroing && options.exportFull != true && (canEdit || recording) {
+            let panel = ScopeGuide.box(wide: options.exportWide == true)
             GeometryReader { geo in
-                let size = geo.size
-                // Both stages aspect-fill the same rotated sensor window.
-                let bounds = CGRect(origin: .zero, size: size)
-                let gate = ScopeGuide.rect(view: size, window: source, wide: false, split: split)
-                if gate != bounds {
-                    Path(gate).stroke(Color.cream.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                let viewport = Capture.Viewport(view: geo.size, sideways: sideways, panel: panel.size)
+                let gate = viewport.preview(model.scopeAvailable).guide.insetBy(dx: 2, dy: 2)
+                Path { path in
+                    for x in [gate.minX, gate.maxX] {
+                        for y in [gate.minY, gate.maxY] {
+                            path.move(to: CGPoint(x: x, y: y + (y == gate.minY ? 18 : -18)))
+                            path.addLine(to: CGPoint(x: x, y: y))
+                            path.addLine(to: CGPoint(x: x + (x == gate.minX ? 18 : -18), y: y))
+                        }
+                    }
                 }
-                Text("9:16")
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color.cream).padding(.horizontal, 9).padding(.vertical, 4)
-                    .shadow(color: .black, radius: 1, y: 1)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 8)
+                .stroke(Color.cream, lineWidth: 1.5)
+                .shadow(color: .black, radius: 1)
+                .onChange(of: viewport, initial: true) { _, value in
+                    if value.view.width > 0 && value.view.height > 0 { model.camera?.setViewport(value) }
+                }
+                .onChange(of: model.camera.map(ObjectIdentifier.init)) { _, _ in model.camera?.setViewport(viewport) }
+                .onDisappear { model.camera?.setViewport(nil) }
             }.allowsHitTesting(false)
         }
     }
@@ -633,7 +638,7 @@ struct CameraScreen: View {
     }
 
     @ViewBuilder private var mark: some View {
-        if model.zeroing || options.showsCrosshair(host: model.host) { crosshair }
+        if model.zeroing || ((scoped || !sideways) && options.showsCrosshair(host: model.host)) { crosshair }
     }
 
     private var crosshair: some View {
@@ -707,7 +712,10 @@ struct CameraScreen: View {
         let take = active && !demo ? model.info : Take(
             dual: front != nil, turn: model.turn, date: demo ? Date(timeIntervalSince1970: 1_800_000_000) : .now,
             zoom: (model.camera?.base ?? 1) * model.factor, targetName: options.recordingTarget(model.targetName, host: model.host))
-        let appearance = take.appearance ?? options.recordingAppearance(host: model.host)
+        var appearance = take.appearance ?? options.recordingAppearance(host: model.host)
+        if scoped && options.exportFull != true {
+            appearance.hiddenHUD = (appearance.hiddenHUD ?? []).union([.corners])
+        }
         let plan = Plan(take: take, options: appearance, layout: take.initialLayout, cut: Cut())
         let target = plan.targetLabel(transparent: true)
         return TimelineView(.periodic(from: .now, by: active && appearance.timer ? 0.1 : 1)) { tick in

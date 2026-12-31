@@ -69,16 +69,22 @@ struct SightCrop {
         limited = abs(dx) > mx + 0.00001 || abs(dy) > my + 0.00001
     }
 
-    // Keep the whole short edge whenever possible. The viewfinder and
-    // destination then aspect-fill this same centred source rectangle.
-    func window(from input: CGRect, portraitExport: Bool = false) -> CGRect {
-        let k = portraitExport ? max(scale, 1 / (1 - 2 * abs(shift.y) / size.height)) : scale
-        let w = input.width / k
-        let h = portraitExport ? input.height / k :
-            min(input.height / scale, input.height * fraction / zoom)
-        return CGRect(x: input.midX + shift.x * input.width / size.width - w / 2,
-                      y: input.midY - shift.y * input.height / size.height - h / 2,
-                      width: w, height: h)
+    // The recording is always in portrait sensor coordinates. Limit each
+    // axis separately so a long-axis offset never needlessly crops the short one.
+    func available(from input: CGRect) -> CGRect {
+        let dx = shift.x * input.width / size.width
+        let dy = shift.y * input.height / size.height
+        let w = min(input.width / zoom, input.width - 2 * abs(dx))
+        let h = min(input.height / zoom, input.height - 2 * abs(dy))
+        return CGRect(x: input.midX + dx - w/2, y: input.midY - dy - h/2, width: w, height: h)
+    }
+
+    // The calibration screen uses its own, smaller viewport.
+    func window(from input: CGRect) -> CGRect {
+        let center = available(from: input)
+        let w = input.width / scale
+        let h = min(input.height / scale, input.height * fraction / zoom)
+        return CGRect(x: center.midX - w/2, y: center.midY - h/2, width: w, height: h)
     }
 
     // Core Image uses bottom-left coordinates. The UI and shift use top-left.
@@ -105,16 +111,36 @@ struct SightCrop {
     }
 }
 
-/// The part of a sideways scope view retained by the default rear export panel.
+// Shared by the live guide and the movie compositor, in bottom-left coordinates.
 enum ScopeGuide {
-    static func rect(view: CGSize, window: CGSize, wide: Bool, split: Bool) -> CGRect {
-        let panel = split ? (wide ? CGSize(width: 1120, height: 780) : CGSize(width: 1080, height: 1008))
-                          : (wide ? CGSize(width: 1920, height: 1080) : CGSize(width: 1080, height: 1920))
-        let scale = max(view.width / window.height, view.height / window.width)
-        let outputScale = max(panel.width / window.height, panel.height / window.width)
-        let width = min(view.width, panel.width * scale / outputScale)
-        let height = min(view.height, panel.height * scale / outputScale)
-        return CGRect(x: (view.width - width) / 2, y: (view.height - height) / 2,
-                      width: width, height: height)
+    static func box(wide: Bool) -> CGRect {
+        wide ? CGRect(x: 360, y: 0, width: 1200, height: 1080)
+             : CGRect(x: 0, y: 360, width: 1080, height: 1200)
+    }
+
+    static func fit(_ aspect: CGSize, inside rect: CGRect) -> CGRect {
+        let k = min(rect.width / aspect.width, rect.height / aspect.height)
+        let w = aspect.width * k, h = aspect.height * k
+        return CGRect(x: rect.midX - w/2, y: rect.midY - h/2, width: w, height: h)
+    }
+
+    // Use the full field outside the guide. On displays longer than the
+    // sensor, extend only the outer edges beyond the recorded field.
+    struct Preview {
+        let window: CGRect
+        let guide: CGRect
+
+        init(available: CGRect, view: CGSize, sideways: Bool, panel: CGSize) {
+            let sensorPanel = sideways ? CGSize(width: panel.height, height: panel.width) : panel
+            let cut = ScopeGuide.fit(sensorPanel, inside: available)
+            let viewport = sideways ? CGSize(width: view.height, height: view.width) : view
+            let cover = max(viewport.width / available.width, viewport.height / available.height)
+            let k = min(cover, viewport.width / cut.width, viewport.height / cut.height)
+            let w = viewport.width / k, h = viewport.height / k
+            window = CGRect(x: cut.midX - w/2, y: cut.midY - h/2, width: w, height: h)
+            let gw = (sideways ? cut.height : cut.width) * k
+            let gh = (sideways ? cut.width : cut.height) * k
+            guide = CGRect(x: (view.width-gw)/2, y: (view.height-gh)/2, width: gw, height: gh)
+        }
     }
 }
