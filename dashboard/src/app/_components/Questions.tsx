@@ -2,13 +2,12 @@ import { HowItWorks } from "./HowItWorks";
 import { howSrc } from "./Site";
 import { BOX_GRACE_HOURS, BOX_MAX_WAIT_DAYS, BOX_MIN_UNITS } from "@/lib/rules";
 
-/** Short, true answers. Phones: iPhone 7 and later take splashes, but none are waterproof. */
 const QUESTIONS: { q: string; a: string }[] = [
   { q: "does it fit my water gun?", a: "it straps onto pretty much any of them, little pistols to big soakers. use the one you have." },
   { q: "does it work with my case on?", a: "yep. leave your case on." },
   {
     q: "will my phone get wet?",
-    a: "the water shoots away from it, so it might catch a few drops. iphones since the 7 are made to handle splashes, and so are most newer phones. they're not waterproof though, so don't dunk it, and be careful if yours is old or cracked.",
+    a: "yes. the mount doesn’t keep your phone dry. water resistance can wear off. keep your phone away from direct spray and never submerge it. if you can’t keep it dry, film from a safe distance instead.",
   },
   { q: "does it stay on?", a: "the strap holds the mount to the gun and the clamp tightens down on your phone. give it a shake before you start." },
   { q: "does the leg on the back come off?", a: "yep, it comes right off. you don't need it when your phone's on top." },
