@@ -280,6 +280,7 @@ struct HostRulesScreen: View {
     @ObservedObject var model: CameraModel
     var firstLaunch = false
     let finish: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var making = false
     @State private var input = ""
     @FocusState private var typing: Bool
@@ -324,7 +325,9 @@ struct HostRulesScreen: View {
             }
         }
         .foregroundStyle(Color.navy).font(.brandLabel).background(SplashBackdrop())
-        .sheet(isPresented: $making) { MakeHostCode() }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: proposal != nil)
+        .sensoryFeedback(.selection, trigger: proposal != nil) { _, valid in valid }
+        .sheet(isPresented: $making) { MakeHostCode().presentationDragIndicator(.visible) }
     }
 
     @ViewBuilder private var entry: some View {
@@ -411,6 +414,7 @@ struct HostRulesScreen: View {
 
 private struct MakeHostCode: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = HostRules()
     @State private var copied: String?
 
@@ -454,6 +458,9 @@ private struct MakeHostCode: View {
                 }
             }.padding(.horizontal, 20).padding(.vertical, 12)
         }.foregroundStyle(Color.navy).font(.brandLabel).background(SplashBackdrop())
+        .sensoryFeedback(.selection, trigger: draft)
+        .sensoryFeedback(.success, trigger: copied)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: draft.empty)
     }
 
     private func menu<T: Hashable>(_ title: String, _ selection: Binding<T?>,

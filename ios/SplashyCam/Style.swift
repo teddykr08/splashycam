@@ -217,6 +217,7 @@ struct InkEditor: View {
     @Environment(\.dismiss) var dismiss
     @Binding var enabled: Bool
     var landscape = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var sliderLabelWidth: CGFloat = 80
     var body: some View {
         VStack(spacing: landscape ? 8 : 14) {
@@ -230,16 +231,33 @@ struct InkEditor: View {
             }.dynamicTypeSize(...DynamicTypeSize.xLarge).padding(.horizontal, 18)
             if landscape {
                 HStack(spacing: 0) {
-                    SampleScene(ink: ink).padding(.horizontal, 18)
+                    stylePreview
                     adjustments
                 }
             } else {
-                SampleScene(ink: ink).padding(.horizontal, 18)
+                stylePreview
                 adjustments
             }
         }
         .foregroundStyle(Color.navy)
+        .sensoryFeedback(.selection, trigger: ink.style)
+        .sensoryFeedback(.selection, trigger: inkColors.firstIndex { $0.rgb == ink.rgb }) { _, new in new != nil }
         .padding(.top, landscape ? 8 : 20).background(SplashBackdrop()).tint(.navy).preferredColorScheme(.light)
+    }
+
+    private var stylePreview: some View {
+        TabView(selection: $ink.style) {
+            ForEach(Mark.allCases, id: \.self) { style in
+                var sample: Ink { var result = ink; result.style = style; return result }
+                SampleScene(ink: sample)
+                    .padding(.horizontal, 18)
+                    .tag(style)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .frame(height: 158)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: ink.style)
+        .accessibilityLabel("Crosshair preview")
     }
 
     private struct Swatch {
@@ -258,6 +276,7 @@ struct InkEditor: View {
                 Toggle("Crosshair", isOn: $enabled).tint(.sky)
                 SplashSegments("Crosshair style", selection: $ink.style,
                                Mark.allCases.map { ($0, $0.rawValue) })
+                    .onPageSwipe { ink.style = $0 ? .brackets : .plus }
                 HStack(spacing: 0) {
                     ForEach(inkColors, id: \.rgb) { choice in
                         let hex = choice.rgb
@@ -332,10 +351,19 @@ private struct SampleScene: View {
                 }
                 Image(decorative:ink.artwork(),scale:1).resizable().frame(width:size,height:size)
             }.overlay(alignment:.topLeading) {
-                Text("CLIP PREVIEW").font(.headlineBrand(12)).tracking(0.7)
+                Text(ink.style.rawValue.uppercased()).font(.headlineBrand(12)).tracking(0.7)
                     .foregroundStyle(Color.navy).padding(.horizontal, 10).padding(.vertical, 5)
                     .sticker(Capsule(), fill: .cream, depth: 1, line: 1.5).padding(12)
             }
-        }.frame(height: 150).clipShape(RoundedRectangle(cornerRadius: 21)).cardSurface()
+        }
+        .overlay(alignment: .bottom) {
+            HStack(spacing: 5) {
+                ForEach(Mark.allCases, id: \.self) { style in
+                    Capsule().fill(Color.cream.opacity(style == ink.style ? 1 : 0.5))
+                        .frame(width: style == ink.style ? 17 : 6, height: 6)
+                }
+            }.padding(10).accessibilityHidden(true)
+        }
+        .frame(height: 150).clipShape(RoundedRectangle(cornerRadius: 21)).cardSurface()
     }
 }

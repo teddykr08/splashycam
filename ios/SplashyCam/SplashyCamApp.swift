@@ -111,6 +111,7 @@ struct CameraScreen: View {
         restart()
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var demo = false
     @State private var demoRecording = false
     @State private var demoRear: PreviewFeed?
@@ -149,6 +150,10 @@ struct CameraScreen: View {
                         startCamera()
                     }.font(.brandLabel).frame(minHeight: 44)
                 }
+                .onPageSwipe { forward in
+                    if attaching && !forward { attaching = false }
+                }
+                .animation(reduceMotion ? nil : .snappy(duration: 0.23), value: attaching)
                 .task {
                     #if !targetEnvironment(simulator)
                     _ = await CameraModel.requestCaptureAccess()
@@ -158,6 +163,9 @@ struct CameraScreen: View {
                 Review(action: model.action, url: url, take: model.info, options: reviewOptions, model: model, endingMissing: model.endingMissing, done: {
                     model.clip = nil
                     model.refreshRecent()
+                    if let item = model.recent.first(where: { $0.url == url }) {
+                        model.recentSelection = item.id
+                    }
                     if model.delivering.isEmpty { Clips.clear() }
                     if model.action != nil {
                         model.settings = true
@@ -398,7 +406,15 @@ struct CameraScreen: View {
                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .foregroundStyle(Color.cream).padding(.horizontal, 12).frame(height: 48)
                 .contentShape(Rectangle()).shadow(color: .black, radius: 1, y: 1)
-        }.disabled(!canEdit && model.state != .unavailable)
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { drag in
+            guard canEdit || model.state == .unavailable,
+                  !model.zeroing, !model.settings,
+                  drag.translation.width < -36,
+                  -drag.translation.width > abs(drag.translation.height) else { return }
+            model.settings = true
+        })
+        .disabled(!canEdit && model.state != .unavailable)
     }
 
     private var calibration: some View {
@@ -446,8 +462,9 @@ struct CameraScreen: View {
                     }
                     Button("Looks good") { model.finishCalibration(&options, commit: true) }
                         .buttonStyle(SplashButton(compact: true))
-                }.lineLimit(1).minimumScaleFactor(0.75)
-            }.onDisappear { fineTune = false }
+                }.multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
+            }.dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .onDisappear { fineTune = false }
             .foregroundStyle(.white).padding(10).padding(.bottom, sideways ? 0 : 32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -481,6 +498,15 @@ struct CameraScreen: View {
                 Color.black.overlay { mark }
             }
             scopeGuide
+            // The controls above this layer keep their own shutter and zoom gestures.
+            if canEdit && !model.settings && !model.zeroing && !recording {
+                Color.clear.contentShape(Rectangle())
+                    .onPageSwipe { forward in
+                        guard forward, canEdit, !recording, !model.zeroing, !model.settings else { return }
+                        model.settings = true
+                    }
+                    .accessibilityHidden(true)
+            }
             if model.state != .finishing {
                 GeometryReader { geo in
                     if sideways {
@@ -592,11 +618,15 @@ struct CameraScreen: View {
                         .tint(.white).foregroundStyle(.white).padding(16)
                         .background(Color.navy, in: RoundedRectangle(cornerRadius: 16))
                 }
+            }
+            .accessibilityHidden(model.settings)
+            .overlay {
                 if model.settings {
                     ModsDrawer(options: $options, turn: model.turn, safe: safe, done: dismissMods, model: model)
                 }
             }
-            .animation(.snappy(duration: 0.18), value: model.settings)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.21), value: model.settings)
+            .sensoryFeedback(.selection, trigger: model.settings)
         }
         .accessibilityAction(named: "Open mods") {
             if !recording && !model.zeroing { model.settings = true }
@@ -767,6 +797,15 @@ struct CameraScreen: View {
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }.frame(width: CGFloat(columns.count * 45 - 1)).padding(4)
+            .contentShape(Rectangle())
+            .onPageSwipe { forward in
+                guard model.enabled, !model.settings, !model.zeroing else { return }
+                let available = stops.filter { !recording || $0 >= base }.sorted()
+                let next = forward ? available.first { $0 > current + 0.005 }
+                                   : available.last { $0 < current - 0.005 }
+                if let next { model.select(next, options: options) }
+            }
+            .sensoryFeedback(.selection, trigger: current) { _, _ in isPreset && !recording }
             .shadow(color: .black, radius: 1, y: 1)
             .overlay(alignment: sideways && !scoped ? .leading : .top) {
                 if !isPreset && !scoped {
@@ -798,7 +837,9 @@ struct CameraScreen: View {
                         }
                     }
             }
-            .animation(.snappy, value: recording)
+            .scaleEffect(initialZoom != nil && !dragged && !reduceMotion ? 0.94 : 1)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: initialZoom != nil)
+            .animation(reduceMotion ? nil : .snappy, value: recording)
             .contentShape(Circle())
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { event in
                 if initialZoom == nil { initialZoom = model.factor }

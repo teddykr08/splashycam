@@ -24,6 +24,7 @@ struct Review: View {
     let endingMissing: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing = false
     @State private var autoSaveStarted = false
     let done: () -> Void
@@ -141,6 +142,12 @@ struct Review: View {
                 }
             }
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: editing)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: expanded)
+        .sensoryFeedback(.selection, trigger: editing)
+        .sensoryFeedback(.selection, trigger: showingLayout)
+        .sensoryFeedback(.selection, trigger: cut.speed)
+        .sensoryFeedback(.selection, trigger: layout)
         .alert("Target name", isPresented: $askingTarget) {
             TextField("Target name", text: $targetDraft)
             Button("Save") {
@@ -235,6 +242,11 @@ struct Review: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(waitingForFrame ? "Loading preview" : playing ? "Pause" : "Play selection")
             .accessibilityAddTraits(.isButton).accessibilityAction { if !waitingForFrame { playback() } }
+            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
+                if drag.translation.height > max(54, abs(drag.translation.width) * 1.5) {
+                    expanded = false
+                }
+            })
             .overlay(alignment: .top) {
                 if !playing && viewingTurn != 0 && editing && showingLayout {
                     formatPicker.frame(width: 260).padding(safe).padding(14)
@@ -337,6 +349,10 @@ struct Review: View {
                 .scrollDismissesKeyboard(.interactively)
                 .scrollBounceBehavior(.basedOnSize)
                 .id(showingLayout)
+                .transition(reduceMotion ? .opacity : .move(edge: showingLayout ? .trailing : .leading))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+                .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: showingLayout)
             Divider()
             footer
         }
@@ -362,6 +378,7 @@ struct Review: View {
         HStack(spacing: 8) {
             if editing {
                 SplashSegments("Edit", selection: $showingLayout, [(false, "timing"), (true, "clip options")])
+                    .onPageSwipe { showingLayout = $0 }
             } else {
                 BrandTitle(text: "got it.", size: viewingTurn != 0 ? 30 : 36)
                 Spacer()
@@ -395,6 +412,17 @@ struct Review: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle()).onTapGesture { if !waitingForFrame { playback() } }
+            .onPageSwipe { forward in
+                guard !busy, !loading, duration > 0 else { return }
+                if !editing {
+                    if forward { beginEditing() }
+                } else if advanced && showingLayout != forward {
+                    showingLayout = forward
+                } else if !forward {
+                    pause()
+                    editing = false
+                }
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(waitingForFrame ? "Loading preview" : playing ? "Pause" : "Play selection")
             .accessibilityAddTraits(.isButton).accessibilityAction { if !waitingForFrame { playback() } }
@@ -445,13 +473,15 @@ struct Review: View {
         }.accessibilityHint(action == nil ? "Return to the camera without saving to Photos" : "Return to Recent clips")
     }
 
+    private func beginEditing() {
+        pause()
+        expanded = false
+        showingLayout = false
+        editing = true
+    }
+
     private var editButton: some View {
-        Button {
-            pause()
-            expanded = false
-            showingLayout = false
-            editing = true
-        } label: {
+        Button(action: beginEditing) {
             Label("edit", systemImage: "slider.horizontal.3")
                 .frame(maxWidth: .infinity)
         }.disabled(loading || duration == 0)
@@ -476,7 +506,12 @@ struct Review: View {
             .disabled(saved || loading || duration == 0 || (interruptedOriginal && model.delivering.contains(url)))
     }
 
+    @ViewBuilder
     private var formatPicker: some View {
+        if take.turn != 0 { formatChoices }
+    }
+
+    private var formatChoices: some View {
         HStack(spacing: 10) {
             ForEach([false, true], id: \.self) { wide in
                 let selected = plan.wide == wide
@@ -583,6 +618,7 @@ struct Review: View {
                     }.accessibilityAddTraits(layout == choice ? .isSelected : [])
                 }
             }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .onPageSwipe { if advanced && !$0 { showingLayout = false } }
             if advanced { formatPicker }
             if take.scope != nil {
                 SplashSegments("Framing", selection: $full, [(false, "scope"), (true, "full")])
@@ -605,6 +641,8 @@ struct Review: View {
                 }
             }
             times(cut.start, cut.end)
+                .contentShape(Rectangle())
+                .onPageSwipe { if advanced && $0 { showingLayout = true } }
             GeometryReader { geo in
                 let width = max(1, geo.size.width - 88)
                 let scale = width / max(duration, 0.001)
@@ -666,6 +704,8 @@ struct Review: View {
                             .padding(.horizontal, 10).frame(minHeight: 30)
                             .background(Color.sky.opacity(0.2), in: Capsule())
                     }.padding(.top, 4)
+                    .contentShape(Rectangle())
+                    .onPageSwipe { if $0 { showingLayout = true } }
                 }
             }
         }

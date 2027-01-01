@@ -127,6 +127,7 @@ final class CameraModel: ObservableObject {
 
     @Published var showingRecent = false
     @Published var recent = [RecentClip]()
+    @Published var recentSelection: URL?
     @Published var recentError = ""
     private var finishTask = UIBackgroundTaskIdentifier.invalid
 
@@ -198,7 +199,11 @@ final class CameraModel: ObservableObject {
 
     func refreshRecent() {
         do {
+            let previous = recent.firstIndex { $0.id == recentSelection } ?? 0
             recent = try RecentClips.shared.list(protecting: clip)
+            if !recent.contains(where: { $0.id == recentSelection }) {
+                recentSelection = recent.isEmpty ? nil : recent[min(previous, recent.count - 1)].id
+            }
             if let item = recovered, !recent.contains(where: { $0.id == item.id }) { recovered = nil }
             recentError = ""
         } catch { recentError = error.localizedDescription }
@@ -212,6 +217,7 @@ final class CameraModel: ObservableObject {
         }
         endingMissing = false
         self.action = action
+        recentSelection = item.id
         state = .finishing
         showingRecent = false
         settings = false

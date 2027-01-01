@@ -19,6 +19,7 @@ struct ModsDrawer: View {
     @GestureState(resetTransaction: Transaction(animation: .snappy(duration: 0.25)))
     private var drag = Drag.idle
     @State private var closing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
@@ -27,19 +28,18 @@ struct ModsDrawer: View {
             ZStack(alignment: .trailing) {
                 Color.navy.opacity(0.62 * (1 - offset / max(width, 1)))
                     .onTapGesture(perform: done)
-                Mods(options: $options, turn: turn, done: done, model: model)
+                Mods(options: $options, turn: turn, done: done, model: model, dismissSwipe: swipe)
                     .padding(.top, safe.top).padding(.bottom, safe.bottom)
                     .padding(.trailing, safe.trailing)
                     .frame(width: width)
                     .background(Color.cream)
                     .clipped()
                     .offset(x: offset)
-                    .simultaneousGesture(swipe)
                     .transition(.move(edge: .trailing))
             }
             .coordinateSpace(name: "modsDrawer")
             .allowsHitTesting(!closing)
-            .accessibilityAddTraits(.isModal)
+            .accessibilityElement(children: .contain)
         }
     }
 
@@ -60,6 +60,7 @@ struct ModsDrawer: View {
                 let projected = event.predictedEndTranslation.width
                 guard delta.width > abs(delta.height),
                       delta.width >= 44 || (delta.width >= 14 && projected >= 72) else { return }
+                if reduceMotion { done(); return }
                 withAnimation(.snappy(duration: 0.18)) {
                     closing = true
                 } completion: {
@@ -69,11 +70,14 @@ struct ModsDrawer: View {
     }
 }
 
-struct Mods: View {
+private struct Mods<DismissSwipe: Gesture>: View {
     @Binding var options: Options
     let turn: Int
     let done: () -> Void
     @ObservedObject var model: CameraModel
+    let dismissSwipe: DismissSwipe
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var tabs
     @State private var editing = false
     @AppStorage(Options.advancedKey) private var advanced = false
     @AppStorage("lastFrontLayout") private var lastLayout = Face.bubble
@@ -96,10 +100,54 @@ struct Mods: View {
     private enum Page: String, CaseIterable {
         case camera = "Camera", aim = "Aim", display = "Display"
     }
+    private var pages: [Page] { options.scope ? Page.allCases : [.camera, .display] }
     @State private var page = Page.camera
     @State private var showingHostCode = false
 
     var body: some View {
+        VStack(spacing: turn == 0 ? 10 : 6) {
+            header.contentShape(Rectangle()).simultaneousGesture(dismissSwipe)
+
+            // Reserve horizontal drags inside Advanced for paging in both directions.
+            if advanced {
+                TabView(selection: $page) {
+                    ForEach(pages, id: \.self) { item in
+                        settingsPage(item).tag(item)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .animation(reduceMotion ? nil : .snappy(duration: 0.23), value: page)
+            } else {
+                settingsPage(.camera)
+            }
+        }
+        .font(.brandLabel).foregroundStyle(Color.navy)
+        .background(SplashBackdrop())
+        .sensoryFeedback(.selection, trigger: page)
+        .sensoryFeedback(.selection, trigger: advanced)
+        .sensoryFeedback(.selection, trigger: options.scope)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(Color.navy).frame(width: 3).ignoresSafeArea()
+        }
+        .accessibilityAction(.escape) { done() }
+        .onAppear {
+            #if DEBUG && targetEnvironment(simulator)
+            let args = CommandLine.arguments
+            editing = args.contains("-editor")
+            if args.contains("-aimMods") || editing { page = .aim }
+            if args.contains("-displayMods") { page = .display }
+            #endif
+        }
+        .sheet(isPresented: $showingHostCode) {
+            HostRulesScreen(options: $options, model: model) { showingHostCode = false }
+                .presentationDragIndicator(.visible)
+        }
+        .tint(.navy).sheet(isPresented: $editing) {
+            CameraEditor(ink: $options.ink, enabled: $options.decoration, turn: turn)
+        }
+    }
+
+    private var header: some View {
         VStack(spacing: turn == 0 ? 10 : 6) {
             HStack(spacing: 9) {
                 BrandTitle(text: "mods", size: turn == 0 ? 36 : 30)
@@ -116,7 +164,8 @@ struct Mods: View {
                             if selected { Image(systemName: "checkmark.circle.fill").accessibilityHidden(true) }
                             Text(level ? "Advanced" : "Basic")
                         }
-                        .font(.headlineBrand(22)).lineLimit(1).minimumScaleFactor(0.7)
+                        .font(.headlineBrand(22)).lineLimit(1).minimumScaleFactor(0.65)
+                        .padding(.horizontal, 9)
                         .frame(maxWidth: .infinity, minHeight: turn == 0 ? 54 : 46)
                         .foregroundStyle(selected ? Color.white : Color.navy)
                         .background(selected ? Color.navy : .clear, in: Capsule())
@@ -138,6 +187,7 @@ struct Mods: View {
                         HStack(spacing: 6) {
                             Image(systemName: scope ? "scope" : "iphone")
                             Text(scope ? "Scope" : "Handheld").font(.headlineBrand(17))
+                                .lineLimit(1).minimumScaleFactor(0.75)
                             Spacer(minLength: 0)
                             if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.sky) }
                         }.padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: turn == 0 ? 56 : 44)
@@ -149,57 +199,41 @@ struct Mods: View {
                 .onChange(of: advanced) { _, _ in page = .camera }
             if advanced {
                 HStack(spacing: 0) {
-                    ForEach(Page.allCases.filter { options.scope || $0 != .aim }, id: \.self) { item in
-                        Button { page = item } label: {
+                    ForEach(pages, id: \.self) { item in
+                        Button {
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { page = item }
+                        } label: {
                             Text(item.rawValue).font(.headlineBrand(18))
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(alignment: .bottom) {
-                                    if page == item { Capsule().fill(Color.navy).frame(height: 4) }
+                                    if page == item {
+                                        Capsule().fill(Color.navy).frame(height: 4)
+                                            .matchedGeometryEffect(id: "selection", in: tabs)
+                                    }
                                 }.contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityAddTraits(page == item ? .isSelected : [])
                     }
                 }.background(alignment: .bottom) { Color.navy.opacity(0.2).frame(height: 1) }
                     .padding(.horizontal, 16)
             }
+        }
+    }
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: turn == 0 ? 18 : 10) {
-                    switch advanced ? page : .camera {
-                    case .camera:
-                        commonSettings
-
-                    case .aim: aiming
-                    case .display: displaySettings
-                    }
-                    HelpFooter().frame(maxWidth: .infinity)
-                    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-                    let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-                    Text("Version \(version) · Build \(build) · \(advanced ? "Advanced" : "Basic")")
-                        .font(.brandDetail).frame(maxWidth: .infinity)
+    private func settingsPage(_ item: Page) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: turn == 0 ? 18 : 10) {
+                switch item {
+                case .camera:
+                    commonSettings
+                case .aim: aiming
+                case .display: displaySettings
                 }
-                .padding(.horizontal, 16).padding(.vertical, 8)
-            }.scrollDismissesKeyboard(.interactively).id(advanced ? page.rawValue : "Basic")
-        }
-        .font(.brandLabel).foregroundStyle(Color.navy)
-        .background(SplashBackdrop())
-        .overlay(alignment: .leading) {
-            Rectangle().fill(Color.navy).frame(width: 3).ignoresSafeArea()
-        }
-        .accessibilityAction(.escape) { done() }
-        .onAppear {
-            #if DEBUG && targetEnvironment(simulator)
-            let args = CommandLine.arguments
-            editing = args.contains("-editor")
-            if args.contains("-aimMods") || editing { page = .aim }
-            if args.contains("-displayMods") { page = .display }
-            #endif
-        }
-        .sheet(isPresented: $showingHostCode) {
-            HostRulesScreen(options: $options, model: model) { showingHostCode = false }
-        }
-        .tint(.navy).sheet(isPresented: $editing) {
-            CameraEditor(ink: $options.ink, enabled: $options.decoration, turn: turn)
-        }
+                HelpFooter().frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .contentShape(Rectangle())
+            .simultaneousGesture(advanced ? nil : dismissSwipe)
+        }.scrollDismissesKeyboard(.interactively)
     }
 
     @ViewBuilder private var commonSettings: some View {
@@ -302,7 +336,7 @@ struct Mods: View {
                     Image(systemName: "chevron.right").font(.headline)
                 }.foregroundStyle(Color.cream).padding(12)
                     .background(Color.navy, in: RoundedRectangle(cornerRadius: 14))
-            }.buttonStyle(.plain).padding(.bottom, 12)
+            }.buttonStyle(.plain).padding(.vertical, 14)
         }
         group("Mount") {
             setting("Left-handed", "arrow.left.arrow.right", Binding(
@@ -512,46 +546,117 @@ struct RecentList: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var deleting: RecentClip?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var listMode = false
+
+    private var index: Int {
+        model.recent.firstIndex { $0.id == model.recentSelection } ?? 0
+    }
+
+    private func move(_ step: Int) {
+        let target = index + step
+        guard model.recent.indices.contains(target) else { return }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
+            model.recentSelection = model.recent[target].id
+        }
+    }
+
+    private var navigation: some View {
+        HStack {
+            Button { move(-1) } label: {
+                Image(systemName: "chevron.left").frame(width: 44, height: 44)
+            }.disabled(index == 0).accessibilityLabel("Previous clip")
+            Spacer()
+            Text("Clip \(index + 1) of \(model.recent.count)")
+                .font(.brandLabel).monospacedDigit()
+            Spacer()
+            Button { move(1) } label: {
+                Image(systemName: "chevron.right").frame(width: 44, height: 44)
+            }.disabled(index + 1 >= model.recent.count).accessibilityLabel("Next clip")
+        }.padding(.horizontal, 14).tint(.navy)
+    }
+
+    @ViewBuilder private var notices: some View {
+        Text("Originals stay on this iPhone for 48 hours, even after you trim, save or leave review. An open clip stays available until you leave review. Save to Photos to keep a copy.")
+            .font(.body)
+        if model.lowStorage {
+            Label("Low storage. Free up space before recording or saving.", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(Color.warning)
+        }
+        if !model.recentError.isEmpty { Text(model.recentError).foregroundStyle(Color.warning) }
+    }
+
+    private func card(_ item: RecentClip, expanded: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { model.reopen(item, action: .play) } label: {
+                RecentSummary(item: item, expanded: expanded)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityHint("Play this clip")
+            if let message = model.deliveryMessages[item.url] { Text(message).font(.brandDetail) }
+            let actions = typeSize >= .xxLarge ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+            actions {
+                Button { model.reopen(item, action: .play) } label: {
+                    Text("Play").frame(maxWidth: .infinity)
+                }
+                Button { model.reopen(item, action: .edit) } label: {
+                    Text("Re-edit").frame(maxWidth: .infinity)
+                }
+                Button { model.reopen(item, action: .save) } label: {
+                    Text("Save").frame(maxWidth: .infinity)
+                }
+            }.buttonStyle(SplashButton(fill: .sky, compact: true))
+            Button(role: .destructive) { deleting = item } label: {
+                Text("Delete now").frame(minHeight: 44).contentShape(Rectangle())
+            }.foregroundStyle(Color.warning).disabled(model.delivering.contains(item.url))
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(16).cardSurface()
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    Text("Originals stay on this iPhone for 48 hours, even after you trim, save or leave review. An open clip stays available until you leave review. Save to Photos to keep a copy.")
-                        .font(.body)
-                    if model.lowStorage {
-                        Label("Low storage. Free up space before recording or saving.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(Color.warning)
+            VStack(spacing: 0) {
+                if model.recent.isEmpty || listMode {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 18) {
+                            notices
+                            if model.recent.isEmpty {
+                                ContentUnavailableView("No recent clips", systemImage: "film")
+                            }
+                            ForEach(model.recent) { item in card(item, expanded: false) }
+                        }.padding()
                     }
-                    if !model.recentError.isEmpty { Text(model.recentError).foregroundStyle(Color.warning) }
-                    if model.recent.isEmpty {
-                        ContentUnavailableView("No recent clips", systemImage: "film")
+                } else {
+                    if model.recent.count > 1 { navigation }
+                    TabView(selection: $model.recentSelection) {
+                        ForEach(model.recent) { item in
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 16) {
+                                    card(item, expanded: true)
+                                    notices
+                                }.padding(.horizontal, 16).padding(.vertical, 8)
+                            }
+                            .tag(Optional(item.id))
+                        }
                     }
-                    ForEach(model.recent) { item in
-                        VStack(alignment: .leading, spacing: 10) {
-                            RecentSummary(item: item)
-                            if let message = model.deliveryMessages[item.url] { Text(message).font(.brandDetail) }
-                            let actions = typeSize >= .xxLarge ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
-                            actions {
-                                Button { model.reopen(item, action: .play) } label: {
-                                    Text("Play").frame(maxWidth: .infinity)
-                                }
-                                Button { model.reopen(item, action: .edit) } label: {
-                                    Text("Re-edit").frame(maxWidth: .infinity)
-                                }
-                                Button { model.reopen(item, action: .save) } label: {
-                                    Text("Save").frame(maxWidth: .infinity)
-                                }
-                            }.buttonStyle(SplashButton(fill: .sky, compact: true))
-                            Button(role: .destructive) { deleting = item } label: {
-                                Text("Delete now").frame(minHeight: 44).contentShape(Rectangle())
-                            }.foregroundStyle(Color.warning).disabled(model.delivering.contains(item.url))
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(16).cardSurface()
-                    }
-                }.padding()
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .sensoryFeedback(.selection, trigger: model.recentSelection)
+                }
             }
             .background(SplashBackdrop()).foregroundStyle(Color.navy)
             .navigationTitle("Recent clips").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { model.showingRecent = false } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if model.recent.count > 1 {
+                        Button { listMode.toggle() } label: {
+                            Image(systemName: listMode ? "rectangle.stack" : "list.bullet")
+                        }.accessibilityLabel(listMode ? "Browse clips" : "List clips")
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { model.showingRecent = false }
+                }
+            }
             .alert("Permanently delete this original?", isPresented: Binding(
                 get: { deleting != nil }, set: { if !$0 { deleting = nil } }
             ), presenting: deleting) { item in
@@ -561,25 +666,40 @@ struct RecentList: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in Text("This can’t be undone. Copies in Photos won’t change.") }
-        }.preferredColorScheme(.light)
+        }.preferredColorScheme(.light).presentationDragIndicator(.visible)
     }
 }
 
 private struct RecentSummary: View {
     let item: RecentClip
+    let expanded: Bool
     @State private var thumbnail: UIImage?
     @State private var length = ""
 
     var body: some View {
-        HStack(spacing: 12) {
+        let layout = expanded ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                              : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             ZStack {
                 Color.navy
                 if let thumbnail {
-                    Image(uiImage: thumbnail).resizable().scaledToFill()
+                    Image(uiImage: thumbnail).resizable()
+                        .aspectRatio(contentMode: expanded ? .fit : .fill)
                 } else {
                     Image(systemName: "film").foregroundStyle(Color.cream)
                 }
-            }.frame(width: 64, height: 72).clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+            .frame(width: expanded ? nil : 64, height: expanded ? 192 : 72)
+            .frame(maxWidth: expanded ? .infinity : nil)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(alignment: .bottomTrailing) {
+                if expanded {
+                    Image(systemName: "play.fill").font(.headline)
+                        .foregroundStyle(Color.navy).frame(width: 36, height: 36)
+                        .background(Color.cream, in: Circle()).padding(10)
+                        .accessibilityHidden(true)
+                }
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text(StatsTime.stamp(item.take.date)).font(.headline)
                 Text((item.take.dual ? "Both cameras" : "Rear camera") + length).font(.subheadline)

@@ -50,6 +50,7 @@ extension View {
 }
 
 struct SplashButton: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var fill: Color = .tangerine
     var compact = false
     @Environment(\.isEnabled) private var enabled
@@ -67,6 +68,7 @@ struct SplashButton: ButtonStyle {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
             .opacity(enabled ? 1 : 0.55)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: configuration.isPressed)
     }
 }
 
@@ -114,6 +116,8 @@ struct SplashSegments<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
     let choices: [(Value, String)]
+    @Namespace private var highlight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(_ title: String, selection: Binding<Value>, _ choices: [(Value, String)]) {
         self.title = title
@@ -134,6 +138,7 @@ struct SplashSegments<Value: Hashable>: View {
                                 Capsule().fill(Color.sky)
                                     .overlay(Capsule().strokeBorder(Color.navy, lineWidth: 2))
                                     .padding(3)
+                                    .matchedGeometryEffect(id: "active", in: highlight)
                             }
                         }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
@@ -143,6 +148,19 @@ struct SplashSegments<Value: Hashable>: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(Color.navy)
         .sticker(Capsule(), depth: 2, line: 2)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: selection)
         .accessibilityElement(children: .contain).accessibilityLabel(title)
+    }
+}
+
+// Only commit deliberate horizontal strokes. Keep vertical scrolling available.
+extension View {
+    func onPageSwipe(_ change: @escaping (_ forward: Bool) -> Void) -> some View {
+        simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { drag in
+            let delta = drag.translation
+            guard abs(delta.width) > 1.5 * abs(delta.height),
+                  abs(delta.width) >= 42 || abs(drag.predictedEndTranslation.width) >= 90 else { return }
+            change(delta.width < 0)
+        })
     }
 }

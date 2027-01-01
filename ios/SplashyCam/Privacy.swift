@@ -22,7 +22,9 @@ struct HelpFooter: View {
                 }
             }
             if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                Text("Splashy Cam v\(version)").padding(.bottom, 12)
+                let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+                Text("Splashy Cam v\(version) · Build \(build)")
+                    .multilineTextAlignment(.center).padding(.bottom, 12)
             }
         }
         .font(.brandDetail)
