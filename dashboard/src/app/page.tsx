@@ -41,7 +41,7 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
             </div>
             <div className="sc-heroGrid__pitch">
               <h1 className="sc-title sc-pitch sc-heroGrid__headline">put a scope on your water gun.</h1>
-              <p className="sc-text">your phone clips on top or on the side. film every kill hands free.</p>
+              <p className="sc-text">your phone clips on top or on the side. film every elimination hands free.</p>
             </div>
             <div className="sc-heroGrid__visual">
               {spin ? (
@@ -99,7 +99,7 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
 
         <section className="sc-section sc-final">
           <div className="sc-wrap sc-stack">
-            <h2 className="sc-when">your next kill, on camera.</h2>
+            <h2 className="sc-when">your next elimination, on camera.</h2>
             <Suspense fallback={<div className="sc-buy sc-buy--loading" aria-busy="true" />}>
               <BottomCta searchParams={searchParams} />
             </Suspense>

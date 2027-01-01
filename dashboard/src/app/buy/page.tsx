@@ -10,7 +10,7 @@ import { firstParam, getStorefront } from "@/lib/storefront";
 
 export const metadata: Metadata = {
   title: "Buy Splashy Cam",
-  description: "Put a scope on your water gun. Your phone clips on top or on the side and films every kill.",
+  description: "Put a scope on your water gun. Your phone clips on top or on the side and films every elimination.",
 };
 
 // The simple buy page behind every "Buy now": product, drag-to-rotate 360,
