@@ -33,7 +33,7 @@ describe("discount codes", () => {
 
 const order = (id: number, opts: { link?: string; codes?: string[]; quantity?: number; subtotal?: string }): ShopifyOrder => {
   const quantity = opts.quantity ?? 1;
-  const list = (19.99 * quantity).toFixed(2);
+  const list = (14.99 * quantity).toFixed(2);
   return {
     id,
     email: "buyer@example.test",
@@ -60,9 +60,9 @@ describe("recordOrder attribution (link only, code only, both)", () => {
   const record = (o: ShopifyOrder) => recordOrder(fakeDb(tables), parseOrder(o)!);
   const saved = (id: number) => tables.orders.find((o) => o.shopify_order_id === String(id))!;
 
-  it("link only: credited to the link's host, $2.50 per unit", async () => {
+  it("link only: credited to the link's host, $2 per unit", async () => {
     await record(order(1, { link: "LINCOLN-7KX", quantity: 2 }));
-    expect(saved(1)).toMatchObject({ host_id: "h1", attributed_by: "link", discount_code: null, host_cut_cents: 500, flag: null });
+    expect(saved(1)).toMatchObject({ host_id: "h1", attributed_by: "link", discount_code: null, host_cut_cents: 400, flag: null });
   });
 
   it("code only: credited to the code's host; 12.5% off isn't an unexpected price", async () => {
@@ -71,7 +71,7 @@ describe("recordOrder attribution (link only, code only, both)", () => {
       host_id: "h1",
       attributed_by: "code",
       discount_code: "MVHASSASSIN2027",
-      host_cut_cents: 250,
+      host_cut_cents: 200,
       paid_cents: 1699,
       flag: null,
     });
@@ -80,13 +80,13 @@ describe("recordOrder attribution (link only, code only, both)", () => {
   it("both, same host: one order, one cut, via both", async () => {
     await record(order(3, { link: "LINCOLN-7KX", codes: ["MVHASSASSIN2027"], subtotal: "16.99" }));
     expect(tables.orders).toHaveLength(1);
-    expect(saved(3)).toMatchObject({ host_id: "h1", attributed_by: "both", host_cut_cents: 250, flag: null });
+    expect(saved(3)).toMatchObject({ host_id: "h1", attributed_by: "both", host_cut_cents: 200, flag: null });
   });
 
   it("both, different hosts: the link's host only, flagged host_conflict", async () => {
     await record(order(4, { link: "LINCOLN-7KX", codes: ["WV27SENIORS"], subtotal: "16.99" }));
     expect(tables.orders).toHaveLength(1);
-    expect(saved(4)).toMatchObject({ host_id: "h1", attributed_by: "link", host_cut_cents: 250, flag: "host_conflict" });
+    expect(saved(4)).toMatchObject({ host_id: "h1", attributed_by: "link", host_cut_cents: 200, flag: "host_conflict" });
   });
 
   it("the same webhook twice never double-counts", async () => {

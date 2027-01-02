@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Clip, Footer, Logo, spin360 } from "../_components/Site";
 import { BuyForm, ReserveForm } from "../_components/OrderForms";
+import { DepopOption } from "../_components/DepopOption";
 import { CodeForm } from "../_components/CodeForm";
 import { Questions } from "../_components/Questions";
 import { Spin360 } from "../_components/Spin360";
@@ -47,7 +48,7 @@ export default function BuyPage({ searchParams }: PageProps<"/buy">) {
 async function BuyQuestions({ searchParams }: { searchParams: PageProps<"/buy">["searchParams"] }) {
   const params = await searchParams;
   const { visit } = await getStorefront(firstParam(params.host), firstParam(params.code));
-  return <Questions order box={visit.box !== null} />;
+  return <Questions order box={visit.box !== null} depop={visit.depop} />;
 }
 
 async function BuyPanel({ searchParams }: { searchParams: PageProps<"/buy">["searchParams"] }) {
@@ -61,6 +62,12 @@ async function BuyPanel({ searchParams }: { searchParams: PageProps<"/buy">["sea
       <>
         {!visit.hostCode && <CodeForm tried={won ? null : typed} />}
         {/* keyed so a newly applied code starts the form fresh */}
+        {visit.depop && (
+          <>
+            <DepopOption hostCode={visit.hostCode} code={visit.discountCode} />
+            <h2 className="sc-when sc-when--or">or buy it here</h2>
+          </>
+        )}
         <BuyForm key={visit.hostCode ?? "none"} visit={visit} won={won} />
       </>
     );

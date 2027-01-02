@@ -8,7 +8,7 @@ import { Reveal } from "./_components/Reveal";
 import { ScopeGame } from "./_components/ScopeGame";
 import { Spin360 } from "./_components/Spin360";
 import { StickyBuy } from "./_components/StickyBuy";
-import { buyHref, PRICE_LINE } from "@/lib/store";
+import { buyHref, DEPOP_PRICE_LINE, PRICE_LINE } from "@/lib/store";
 import { firstParam, getStorefront } from "@/lib/storefront";
 
 const BENEFITS: { title: string; text: string }[] = [
@@ -16,7 +16,7 @@ const BENEFITS: { title: string; text: string }[] = [
   { title: "film hands free", text: "start recording on your phone before the round." },
   { title: "clips onto any water gun", text: "pistols, soakers, the big ones. snaps on in seconds." },
   { title: "top scope or side scope", text: "same mount, your call." },
-  { title: "free shipping", text: "nothing extra at checkout." },
+  { title: "cheap", text: "on purpose." },
 ];
 
 type SearchParams = PageProps<"/">["searchParams"];
@@ -112,13 +112,13 @@ export default function ProductPage({ searchParams }: PageProps<"/">) {
 }
 
 /** The big orange button with the price next to it. */
-function BuyNow({ href, id }: { href: string; id: string }) {
+function BuyNow({ href, id, price }: { href: string; id: string; price: string }) {
   return (
     <div className="sc-buy" id={id}>
       <Link href={href} className="sc-btn sc-buynow">
         Buy now
       </Link>
-      <p className="sc-buy__price">{PRICE_LINE}</p>
+      <p className="sc-buy__price">{price}</p>
     </div>
   );
 }
@@ -128,10 +128,11 @@ async function TopCta({ searchParams }: { searchParams: SearchParams }) {
   const { visit, state } = await getStorefront(firstParam((await searchParams).host));
   if (state === "open") {
     const href = buyHref(visit.hostCode);
+    const price = visit.depop ? DEPOP_PRICE_LINE : PRICE_LINE;
     return (
       <>
-        <BuyNow href={href} id="buy-top" />
-        <StickyBuy href={href} price={PRICE_LINE} />
+        <BuyNow href={href} id="buy-top" price={price} />
+        <StickyBuy href={href} price={price} />
       </>
     );
   }
@@ -155,7 +156,7 @@ async function TopCta({ searchParams }: { searchParams: SearchParams }) {
 
 async function BottomCta({ searchParams }: { searchParams: SearchParams }) {
   const { visit, state } = await getStorefront(firstParam((await searchParams).host));
-  if (state === "open") return <BuyNow href={buyHref(visit.hostCode)} id="buy-bottom" />;
+  if (state === "open") return <BuyNow href={buyHref(visit.hostCode)} id="buy-bottom" price={visit.depop ? DEPOP_PRICE_LINE : PRICE_LINE} />;
   return (
     <a href="#get-yours" className="sc-btn sc-buynow">
       {state === "soldout" ? "Join the waitlist" : "Reserve yours"}

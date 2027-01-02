@@ -12,7 +12,7 @@ import { loadHostDashboard } from "@/lib/host-data";
 import { MAIL_COUNT_DAYS } from "@/lib/settle";
 import { repLink } from "@/lib/reps";
 import { addressLines } from "@/lib/school-box";
-import { BOX_MIN_UNITS, boxReady, HOST_CUT_CENTS, HOST_CUT_PERCENT, SHOP_TIME_ZONE, UNIT_PRICE_CENTS } from "@/lib/rules";
+import { BOX_MIN_UNITS, boxReady, HOST_CUT_CENTS, SHOP_TIME_ZONE, UNIT_PRICE_CENTS } from "@/lib/rules";
 
 // A rep's private dashboard. The token in the URL is the only key: never
 // indexed, never linked from anywhere public.
@@ -98,7 +98,7 @@ async function Dashboard({
           </h2>
           <p className="sc-hostdash__code">{host.discount_code}</p>
           <p className="sc-hint">
-            No link? They type this on splashycam.shop/buy. Same price, and it still counts for you.
+            Buying on Depop? They message us this code after. On our site, your link adds it for them.
           </p>
         </section>
       )}
@@ -118,7 +118,7 @@ async function Dashboard({
         </div>
       </section>
       <p className="sc-hint sc-hostdash__pending">
-        {HOST_CUT_PERCENT}% of every unit sold through your link or code
+        {dollars(HOST_CUT_CENTS.alone)} for every one sold through your link or with your code
         {taking && `, ${dollars(HOST_CUT_CENTS.box)} on every school box one`}.{money.pendingCents > 0 && ` ${dollars(money.pendingCents)} more once we know people got theirs.`} Cancelled orders don&apos;t count.
       </p>
 

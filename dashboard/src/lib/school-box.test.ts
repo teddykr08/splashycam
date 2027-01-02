@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { cancelOrder, recordOrder } from "./orders";
 import { buildRepRows, type RepHost, type RepOrder } from "./reps";
 import { closeBoxOffer, loadBoxes, loadBoxProgress, parseShipTo } from "./school-box";
@@ -20,6 +20,9 @@ const boxOrder = (id: number, quantity: number): ShopifyOrder => ({
 });
 
 describe("a school box, start to finish", () => {
+  // Paused on the site, but the rules have to keep working for when they're back.
+  beforeAll(() => void vi.stubEnv("SHOW_BOXES", "true"));
+  afterAll(() => void vi.unstubAllEnvs());
   const setup = () => {
     const tables: Record<string, Row[]> = { hosts: [{ ...HOST }], orders: [], boxes: [], payouts: [] };
     const db = fakeDb(tables, {}, { defaults: { orders: () => ({ created_at: new Date().toISOString(), buyer_response: "none", handed_off_at: null, shipped_at: null }), boxes: () => ({ status: "open", opened_at: new Date().toISOString(), filled_at: null, delivered_at: null }) } });

@@ -6,6 +6,7 @@
  */
 import { cache } from "react";
 import type { Visit } from "@/app/_components/OrderForms";
+import { loadDepopLink } from "./depop";
 import { boxesLive, hostCodesLive } from "./flags";
 import { findHostByCode, findHostByRepCode } from "./host-data";
 import { checkSoldOut } from "./inventory";
@@ -30,12 +31,19 @@ export const getStorefront = cache(async (rawHost: string | undefined, rawCode?:
   } catch (error) {
     console.error("[storefront box]", error); // Ship to me still works
   }
+  let depop = false;
+  try {
+    depop = (await loadDepopLink(createAdminClient())) !== null;
+  } catch (error) {
+    console.error("[storefront depop]", error); // buying from us still works
+  }
   const visit: Visit = {
+    depop,
     hostCode: host?.code ?? null,
     school: host?.school ?? null,
     options: deliveryOptions(box !== null, live),
     box,
-    // The rep's code rides along to checkout only while HOST_CODES is on.
+    // The rep's code, shown so people know who gets credit.
     discountCode: hostCodesLive() ? (host?.discount_code ?? null) : null,
   };
 

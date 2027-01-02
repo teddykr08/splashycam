@@ -18,10 +18,10 @@ import { parseHostCode } from "./variants";
 const ENV = { STORE_OPEN: "true", SHOPIFY_VARIANT_SHIP_TO_ME: "222", SHOPIFY_PRODUCT_HANDLE: "splashy-cam" };
 
 describe("boxes flag", () => {
-  it("on unless HIDE_BOXES is true; the old BOXES_LIVE is ignored", () => {
-    expect(boxesLive({})).toBe(true);
-    expect(boxesLive({ BOXES_LIVE: "false" })).toBe(true);
-    expect(boxesLive({ HIDE_BOXES: " True " })).toBe(false);
+  it("paused unless SHOW_BOXES is true", () => {
+    expect(boxesLive({})).toBe(false);
+    expect(boxesLive({ HIDE_BOXES: "false" })).toBe(false);
+    expect(boxesLive({ SHOW_BOXES: " True " })).toBe(true);
   });
 });
 
@@ -93,8 +93,8 @@ describe("store", () => {
     expect(parseHostCode(undefined)).toBeNull();
   });
 
-  it("prices: Ship to me $19.99 with free shipping", () => {
-    expect(PRICE_LINE).toBe("$19.99 · free shipping");
+  it("prices: Ship to me $14.99 with free shipping", () => {
+    expect(PRICE_LINE).toBe("$14.99 · free shipping");
     expect(priceText(1500)).toBe("$15");
   });
 

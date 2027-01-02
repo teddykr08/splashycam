@@ -4,11 +4,13 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { AddRepForm } from "./AddRepForm";
 import { BoxForm } from "./BoxForm";
+import { DepopLinkForm, DepopSaleForm } from "./DepopPanel";
 import { DeleteRep } from "./DeleteRep";
 import { SHOPIFY, Todos } from "./Todos";
-import { logout, markPaid, setCode, setInstagram, setSlug } from "./actions";
+import { logout, markPaid, removeDepopSale, setCode, setInstagram, setSlug } from "./actions";
 import { isAdmin } from "@/lib/admin-auth";
-import { hostCodesLive } from "@/lib/flags";
+import { loadDepop } from "@/lib/depop";
+import { boxesLive, hostCodesLive, repDiscountsLive } from "@/lib/flags";
 import { loadRepRows, repLink, type RepRow } from "@/lib/reps";
 import { BOX_MIN_UNITS, boxReady, SHOP_TIME_ZONE } from "@/lib/rules";
 import { loadBoxes, type BoxView } from "@/lib/school-box";
@@ -36,7 +38,8 @@ async function Admin() {
   if (!(await isAdmin())) redirect("/admin/login");
   await connection(); // always fresh
   const db = createAdminClient();
-  const [rows, boxes, applications, reservations, waitlist] = await Promise.all([
+  const [depop, rows, boxes, applications, reservations, waitlist] = await Promise.all([
+    loadDepop(db),
     loadRepRows(db),
     loadBoxes(db),
     db
@@ -47,7 +50,7 @@ async function Admin() {
     db.from("waitlist").select("id, email, created_at").order("created_at", { ascending: false }),
   ]);
   for (const r of [applications, reservations, waitlist]) if (r.error) throw r.error;
-  const todos = await loadTodos(db, hostCodesLive(), rows);
+  const todos = await loadTodos(db, hostCodesLive() && repDiscountsLive(), rows);
   // Reservations and the old email waitlist, newest first, in one list.
   const signups = [
     ...(reservations.data ?? []).map((r) => ({ ...r, kind: "reservation" as const })),
@@ -65,11 +68,33 @@ async function Admin() {
       </div>
       <Todos todos={todos} />
       <section className="sc-admin__section">
+        <h2>Depop ({depop.sales.length} sold)</h2>
+        <p className="sc-admin__line">{depop.link ? `The Depop button is on. ${depop.taps} taps so far.` : "Paste your listing link to turn on the Depop button."}</p>
+        <DepopLinkForm key={depop.link ?? "none"} link={depop.link} />
+        <p className="sc-admin__line">Sold one on Depop? Log it here. Check your Depop messages for a rep&apos;s code first, and take it off your Shopify stock.</p>
+        <DepopSaleForm reps={rows.filter((r) => r.discount_code).map((r) => ({ id: r.id, code: r.discount_code! }))} />
+        {depop.sales.length > 0 && (
+          <ul>
+            {depop.sales.map((s) => (
+              <li key={s.id}>
+                {s.buyer} × {s.units} · {priceText(s.cents)} · {s.code ?? "no rep"} · {when(s.createdAt)} · {s.mailed ? "mailed" : "not mailed yet"}
+                <form action={removeDepopSale.bind(null, s.id)}>
+                  <button className="sc-admin__link" type="submit">
+                    remove
+                  </button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="sc-admin__section">
         <h2>Reps ({rows.length})</h2>
         <AddRepForm />
-        <RepTable rows={rows} />
+        <RepTable rows={rows} taps={depop.tapsByHost} />
       </section>
-      <Boxes boxes={boxes} />
+      {(boxesLive() || boxes.length > 0) && <Boxes boxes={boxes} />}
 
       <section className="sc-admin__section">
         <h2>Rep applications ({applications.data?.length ?? 0})</h2>
@@ -230,7 +255,7 @@ const when = (iso: string) =>
     new Date(iso),
   );
 
-function RepTable({ rows }: { rows: RepRow[] }) {
+function RepTable({ rows, taps }: { rows: RepRow[]; taps: Record<string, number> }) {
   if (!rows.length) return <p className="sc-text">No reps yet.</p>;
 
   return (
@@ -241,8 +266,9 @@ function RepTable({ rows }: { rows: RepRow[] }) {
             <th>Code</th>
             <th>Slug</th>
             <th>Instagram</th>
-            <th>School box</th>
+            {boxesLive() && <th>School box</th>}
             <th>Visits</th>
+            <th>Depop taps</th>
             <th>Orders via link</th>
             <th>Orders via code</th>
             <th>Units</th>
@@ -269,7 +295,7 @@ function RepTable({ rows }: { rows: RepRow[] }) {
               <td>
                 <InlineEdit key={`ig-${r.instagram}`} action={setInstagram.bind(null, r.id)} name="instagram" value={r.instagram} label="Instagram" optional />
               </td>
-              <td>
+              {boxesLive() && <td>
                 <BoxForm
                   key={`box-${r.boxes_enabled}-${r.school}`}
                   hostId={r.id}
@@ -279,8 +305,9 @@ function RepTable({ rows }: { rows: RepRow[] }) {
                 {r.boxes_enabled && (
                   <span className="sc-admin__small">{boxReady(r) ? "on, buyers can see it" : "waiting for them to accept on their page"}</span>
                 )}
-              </td>
+              </td>}
               <td>{r.link_visits}</td>
+              <td>{taps[r.id] ?? 0}</td>
               <td>{r.viaLink}</td>
               <td>{r.viaCodeOnly}</td>
               <td>{r.units}</td>

@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { reserve, startCheckout, type CheckoutState, type ReserveState } from "../actions";
 import type { ReservationField } from "@/lib/launch";
-import { GAME_CODE, GAME_CODE_OFF_CENTS, GAME_CODE_OFF_PERCENT, HOST_CODE_OFF_CENTS, HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
+import { GAME_CODE, GAME_CODE_OFF_CENTS, GAME_CODE_OFF_PERCENT } from "@/lib/attribution";
 import { BOX_MAX_WAIT_DAYS, BOX_MIN_UNITS, SHOP_TIME_ZONE, UNIT_PRICE_CENTS, type Delivery } from "@/lib/rules";
 import type { BoxProgress } from "@/lib/school-box";
 import { FIRST_DROP_NOTE, MAX_QUANTITY, priceText } from "@/lib/store";
@@ -20,7 +20,9 @@ export interface Visit {
   options: Delivery[];
   /** Their school box, while it takes orders. */
   box: BoxProgress | null;
-  /** The rep's discount code, applied at checkout (HOST_CODES on), else null. */
+  /** Our Depop listing is up, so the Depop button shows. */
+  depop: boolean;
+  /** The rep's code (HOST_CODES on), else null. Credit only, nothing off. */
   discountCode: string | null;
 }
 
@@ -185,14 +187,9 @@ export function BuyForm({ visit, won = false }: { visit: Visit; won?: boolean })
   const [qty, setQty] = useState(1);
   const [picked, setPicked] = useState<Delivery>(visit.options[0]);
   const [forName, setForName] = useState("");
-  // The rep's code takes 12.5% off each Ship to me unit at checkout; show the same total here,
-  // with the full price crossed out next to it.
-  // Winning the scope game takes 10% off instead, when there's no rep code.
-  const code = visit.discountCode
-    ? { name: visit.discountCode, percent: HOST_CODE_OFF_PERCENT, cents: HOST_CODE_OFF_CENTS }
-    : won
-      ? { name: GAME_CODE, percent: GAME_CODE_OFF_PERCENT, cents: GAME_CODE_OFF_CENTS }
-      : null;
+  // Winning the scope game takes 10% off at checkout, when there's no rep; show the
+  // same total here, with the full price crossed out next to it.
+  const code = won && !visit.hostCode ? { name: GAME_CODE, percent: GAME_CODE_OFF_PERCENT, cents: GAME_CODE_OFF_CENTS } : null;
   const each: Record<Delivery, number> = { box: UNIT_PRICE_CENTS.box, alone: UNIT_PRICE_CENTS.alone - (code?.cents ?? 0) };
   const total = priceText(each[picked] * qty);
   const fullTotal = priceText(UNIT_PRICE_CENTS.alone * qty);
@@ -265,6 +262,11 @@ export function BuyForm({ visit, won = false }: { visit: Visit; won?: boolean })
       {code && picked === "alone" && (
         <p className="sc-codeline">
           code <strong>{code.name}</strong> applied · {code.percent}% off · you save {priceText(savedCents)}
+        </p>
+      )}
+      {visit.discountCode && (
+        <p className="sc-codeline">
+          <strong>{visit.discountCode}</strong> gets credit for this one
         </p>
       )}
       <p className="sc-total" aria-live="polite">

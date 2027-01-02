@@ -29,7 +29,7 @@ function People({ list, buttons }: { list: TodoPerson[]; buttons?: (p: TodoPerso
       {list.map((p) => (
         <li key={p.orderId}>
           <span>
-            <a href={`${SHOPIFY}/orders/${p.shopifyId}`} target="_blank" rel="noreferrer">
+            <a href={p.depop ? "https://www.depop.com/sellinghub/sold-items/" : `${SHOPIFY}/orders/${p.shopifyId}`} target="_blank" rel="noreferrer">
               {p.name}
             </a>{" "}
             × {p.units}
@@ -62,7 +62,7 @@ function body(t: Todo): { title: string; how: ReactNode; people?: ReactNode; don
     case "no":
       return {
         title: `${t.people.length} didn't get theirs`,
-        how: "the rep isn't paid for these. refund (Cancel order in Shopify), send another, or press \"they got it\" if you're sure.",
+        how: "the rep isn't paid for these. refund (Cancel order in Shopify, or refund in Depop and press remove below), send another, or press \"they got it\" if you're sure.",
         people: (
           <People
             list={t.people}
@@ -78,7 +78,7 @@ function body(t: Todo): { title: string; how: ReactNode; people?: ReactNode; don
     case "mail":
       return {
         title: `mail ${t.people.length} order${t.people.length === 1 ? "" : "s"}`,
-        how: "tap the name, buy the label in Shopify (that emails them the tracking), drop it off, then press mailed.",
+        how: "tap the name. Depop orders: use the label Depop gives you. the rest: buy the label in Shopify (that emails them the tracking). drop it off, then press mailed.",
         people: <People list={t.people} buttons={(p) => <Press small action={markMailed.bind(null, p.orderId)}>mailed</Press>} />,
       };
     case "refund":

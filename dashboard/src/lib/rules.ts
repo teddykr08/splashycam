@@ -5,11 +5,12 @@
  *
  * Money is integer cents.
  *
- * How it works (box rules updated 2026-12-28):
- * - Two Shopify products, one option "Delivery": "School box" $14.99/unit and
- *   "Ship to me" $19.99/unit (free shipping). Quantity is the number of units;
- *   no pack discounts.
- * - Host cut: $5 per box unit, $2.50 per solo unit, only on orders with a host.
+ * How it works (prices updated 2027-01-02):
+ * - Depop listing $9.99 (the main way to buy, depop.ts) or "Ship to me" from us,
+ *   $14.99 with free shipping. Everyone pays the same: a rep's code only gives
+ *   the rep credit, it takes nothing off.
+ * - School boxes are paused (flags.boxesLive). Their rules below still work.
+ * - Host cut: $2 per mount on Depop or from us, only on orders with a host.
  *   It's owed only once someone says the buyer got it (settle.ts).
  * - Boxes: the owner turns one on per rep, the rep says yes with an address. The
  *   3rd mount fills it, which starts a 48h countdown for latecomers, then it
@@ -21,10 +22,11 @@
 
 // ---------------------------------------------------------------- prices
 
-export const UNIT_PRICE_CENTS = { box: 1499, alone: 1999 } as const;
-export const HOST_CUT_CENTS = { box: 500, alone: 250 } as const;
-/** The solo cut as shown to reps: 12.5% of the $19.99 Ship to me price ($2.50). */
-export const HOST_CUT_PERCENT = 12.5;
+/** box: paused. Needs a new price here and in Shopify (still $14.99 there) before it comes back. */
+export const UNIT_PRICE_CENTS = { box: 1499, alone: 1499 } as const;
+export const DEPOP_PRICE_CENTS = 999;
+/** box: only matters once boxes are back. */
+export const HOST_CUT_CENTS = { box: 500, alone: 200 } as const;
 
 /** What the buyer picked (the variant). */
 export type Delivery = "box" | "alone";
@@ -57,7 +59,7 @@ export function classifyOrder(
 }
 
 /**
- * Host cut for an order: $5 per box unit, $2.50 per solo unit, 0 without a host.
+ * Host cut for an order: HOST_CUT_CENTS per unit, 0 without a host.
  * Based on how it ships: a box order with no host has no host, so 0 anyway.
  * This is the amount that becomes owed once the units are delivered.
  */

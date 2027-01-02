@@ -95,13 +95,13 @@ describe("/<slug> visits", () => {
 // ---------------------------------------------------------------- orders → table → payouts
 const order = (id: number, opts: { link?: string; codes?: string[]; quantity?: number }): ShopifyOrder => {
   const quantity = opts.quantity ?? 1;
-  const list = (19.99 * quantity).toFixed(2);
+  const list = (14.99 * quantity).toFixed(2);
   const off = opts.codes?.length ? 2.5 * quantity : 0;
   return {
     id,
     email: "buyer@example.test",
     total_line_items_price: list,
-    current_subtotal_price: (19.99 * quantity - off).toFixed(2),
+    current_subtotal_price: (14.99 * quantity - off).toFixed(2),
     note_attributes: opts.link ? [{ name: "host", value: opts.link }] : [],
     discount_codes: (opts.codes ?? []).map((code) => ({ code })),
     shipping_address: { name: "Sam Buyer", address1: "1 Main", city: "Town", province_code: "CA", zip: "90001" },
@@ -131,10 +131,10 @@ describe("rep table: attribution 3 ways, owed, mark paid", () => {
       ["h1", "both"],
       [null, null],
     ]);
-    expect((await loadRepRows(db()))[0]).toMatchObject({ owedCents: 0, pendingCents: 1500, dueCents: 0 }); // nobody said they got it
+    expect((await loadRepRows(db()))[0]).toMatchObject({ owedCents: 0, pendingCents: 1200, dueCents: 0 }); // nobody said they got it
     everyoneGotIt();
     const [ava, ben] = await loadRepRows(db());
-    expect(ava).toMatchObject({ link_visits: 7, viaLink: 2, viaCodeOnly: 1, units: 6, owedCents: 1500, paidCents: 0, dueCents: 1500 });
+    expect(ava).toMatchObject({ link_visits: 7, viaLink: 2, viaCodeOnly: 1, units: 6, owedCents: 1200, paidCents: 0, dueCents: 1200 });
     expect(ben).toMatchObject({ viaLink: 0, viaCodeOnly: 0, units: 0, owedCents: 0, dueCents: 0 });
   });
 
@@ -142,21 +142,21 @@ describe("rep table: attribution 3 ways, owed, mark paid", () => {
     await record(order(1, { link: "ONT-7KX", quantity: 2 }));
     everyoneGotIt();
     const monday = new Date("2027-01-04T20:00:00Z");
-    expect(await recordPayout(db(), "h1", monday)).toEqual({ paidCents: 500 });
+    expect(await recordPayout(db(), "h1", monday)).toEqual({ paidCents: 400 });
     expect(await recordPayout(db(), "h1", monday)).toEqual({ paidCents: 0 }); // nothing due: no row
     expect(tables.payouts).toHaveLength(1);
 
     await record(order(2, { codes: ["ONTARIO"] }));
     everyoneGotIt();
     await recordPayout(db(), "h1", new Date("2027-01-06T20:00:00Z")); // same week: adds to that row
-    expect(tables.payouts).toMatchObject([{ host_id: "h1", week_start: "2027-01-04", amount_cents: 750 }]);
+    expect(tables.payouts).toMatchObject([{ host_id: "h1", week_start: "2027-01-04", amount_cents: 600 }]);
     await record(order(5, { link: "ONT-7KX" }));
     everyoneGotIt();
     await recordPayout(db(), "h1", new Date("2027-01-12T20:00:00Z")); // next week: new row
-    expect(tables.payouts.map((p) => p.amount_cents)).toEqual([750, 250]);
+    expect(tables.payouts.map((p) => p.amount_cents)).toEqual([600, 200]);
 
     const [ava] = await loadRepRows(db());
-    expect(ava).toMatchObject({ units: 4, owedCents: 1000, paidCents: 1000, dueCents: 0 });
+    expect(ava).toMatchObject({ units: 4, owedCents: 800, paidCents: 800, dueCents: 0 });
   });
 
   it("cancelled orders don't count; box units earn $5 once handed out", () => {
@@ -170,7 +170,7 @@ describe("rep table: attribution 3 ways, owed, mark paid", () => {
       ],
       [],
     );
-    expect(rows[0]).toMatchObject({ units: 5, viaLink: 3, viaCodeOnly: 0, owedCents: 500 + 1000, pendingCents: 500 });
+    expect(rows[0]).toMatchObject({ units: 5, viaLink: 3, viaCodeOnly: 0, owedCents: 400 + 1000, pendingCents: 500 });
   });
 });
 

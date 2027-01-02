@@ -11,11 +11,11 @@ import {
 const d = (iso: string) => new Date(iso);
 
 describe("prices", () => {
-  it("School box $14.99 and Ship to me $19.99 per unit, quantity × unit price", () => {
+  it("School box $14.99 and Ship to me $14.99 per unit, quantity × unit price", () => {
     expect(orderPriceCents(1, "box")).toBe(1499);
-    expect(orderPriceCents(1, "alone")).toBe(1999);
+    expect(orderPriceCents(1, "alone")).toBe(1499);
     expect(orderPriceCents(4, "box")).toBe(5996);
-    expect(orderPriceCents(3, "alone")).toBe(5997);
+    expect(orderPriceCents(3, "alone")).toBe(4497);
   });
 
   it("rejects 0 or fractional quantities", () => {
@@ -34,7 +34,7 @@ describe("incoming orders", () => {
 
   it("box order on a host with boxes off ships alone, flagged; solo cut", () => {
     expect(classifyOrder("box", true, false)).toEqual({ shipping: "alone", flag: "box_host_no_boxes" });
-    expect(hostCutCents(1, "alone", true)).toBe(250);
+    expect(hostCutCents(1, "alone", true)).toBe(200);
     expect(classifyOrder("alone", true, false)).toEqual({ shipping: "alone", flag: null });
   });
 
@@ -50,11 +50,11 @@ describe("incoming orders", () => {
 });
 
 describe("host cut", () => {
-  it("$5 per box unit, $2.50 per solo unit", () => {
+  it("$5 per box unit, $2 per solo unit", () => {
     expect(hostCutCents(1, "box", true)).toBe(500);
     expect(hostCutCents(4, "box", true)).toBe(2000);
-    expect(hostCutCents(1, "alone", true)).toBe(250);
-    expect(hostCutCents(3, "alone", true)).toBe(750);
+    expect(hostCutCents(1, "alone", true)).toBe(200);
+    expect(hostCutCents(3, "alone", true)).toBe(600);
   });
 
   it("nothing without a host code", () => {

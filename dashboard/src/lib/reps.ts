@@ -2,7 +2,7 @@
  * Simple rep tracking. A rep (a row in `hosts`) has a vanity link
  * splashycam.shop/<slug> and a Shopify discount code. An order counts for a rep
  * through their link (the "host" cart attribute) or their code, never twice
- * (attribution.ts). Each unit earns them HOST_CUT_CENTS ($2.50, or $5 in a school box); "mark
+ * (attribution.ts). Each unit earns them HOST_CUT_CENTS ($2); "mark
  * paid" records a payout of whatever is still owed.
  */
 import { randomInt } from "node:crypto";
@@ -16,7 +16,7 @@ export const SITE = "https://www.splashycam.shop";
 
 /** Paths the site already uses (or may), so a rep can't take them as a slug. */
 export const RESERVED_SLUGS = new Set([
-  "360", "admin", "api", "buy", "cart", "checkout", "game", "h", "help", "host", "hosts", "how", "icon", "login",
+  "360", "admin", "api", "buy", "cart", "checkout", "depop", "game", "h", "help", "host", "hosts", "how", "icon", "login",
   "o", "order", "orders", "play", "privacy", "rep", "reps", "shop", "story", "terms", "www",
 ]);
 

@@ -3,6 +3,7 @@
  * the real orders, boxes and reps, and goes away when the thing is done.
  * buildTodos is pure, tested in todo.test.ts.
  */
+import { isDepop } from "./depop";
 import { loadRepRows, type RepRow } from "./reps";
 import { boxReady, boxState, shopDate, soloShipDate } from "./rules";
 import { addressLines } from "./school-box";
@@ -20,6 +21,7 @@ export type TodoKind = "refund" | "stray" | "no" | "mail" | "ship" | "email" | "
 export interface TodoPerson {
   orderId: string;
   shopifyId: string;
+  depop: boolean;
   name: string;
   email: string;
   units: number;
@@ -78,6 +80,7 @@ export function buildTodos(orders: TodoOrder[], boxes: TodoBox[], reps: TodoRep[
   const person = (o: TodoOrder, note: string | null = null): TodoPerson => ({
     orderId: o.id,
     shopifyId: o.shopify_order_id,
+    depop: isDepop(o.shopify_order_id),
     name: o.buyer_name,
     email: o.buyer_email,
     units: o.units,
@@ -111,7 +114,7 @@ export function buildTodos(orders: TodoOrder[], boxes: TodoBox[], reps: TodoRep[
   const toMail = live.filter((o) => o.shipping === "alone" && !o.shipped_at && !isStray(o));
   if (toMail.length) {
     const due = (o: TodoOrder) => soloShipDate(new Date(o.created_at));
-    todos.push(item("mail", toMail.map((o) => person(o, `mail by ${due(o)}`)), { urgent: toMail.some((o) => shopDate(now) >= due(o)) }));
+    todos.push(item("mail", toMail.map((o) => person(o, `${isDepop(o.shopify_order_id) ? "Depop · " : ""}mail by ${due(o)}`)), { urgent: toMail.some((o) => shopDate(now) >= due(o)) }));
   }
 
   for (const b of boxes) {

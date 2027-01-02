@@ -26,19 +26,17 @@ export function attributeOrder(linkHostId: string | null, codeHostId: string | n
   return { hostId: null, by: null, flag: null };
 }
 
-/** A rep's discount code takes this percent off each Ship to me unit (Shopify discount). */
+/** Only with REP_DISCOUNTS on (flags.ts): a rep's discount code takes this percent off each Ship to me unit (Shopify discount). */
 export const HOST_CODE_OFF_PERCENT = 12.5;
-/** The same discount in cents on a $19.99 unit, as Shopify rounds it (12.5% = $2.50). */
-export const HOST_CODE_OFF_CENTS = 250;
 
 /**
  * The scope mini-game's prize (public/play/scope-game.html shows the same code):
- * a shared Shopify code, 10% off. Never on top of a rep's code, which is worth more.
+ * a shared Shopify code, 10% off. Never on top of a rep's code: the rep's cut already comes out of that order.
  */
 export const GAME_CODE = "SCOPE10";
 export const GAME_CODE_OFF_PERCENT = 10;
-/** 10% of a $19.99 unit, rounded. */
-export const GAME_CODE_OFF_CENTS = 200;
+/** 10% of a $14.99 unit, rounded. */
+export const GAME_CODE_OFF_CENTS = 150;
 
 /**
  * A shared Shopify code, 12.5% off Ship to me. The site sends it for a rep whose

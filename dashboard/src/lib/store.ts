@@ -11,7 +11,7 @@
  *   SHOPIFY_STORE_DOMAIN=<domain>     optional, default nki1un-ai.myshopify.com
  *   HIDE_BOXES=true                   hides every School box (flags.ts)
  */
-import { UNIT_PRICE_CENTS, type Delivery } from "./rules";
+import { DEPOP_PRICE_CENTS, UNIT_PRICE_CENTS, type Delivery } from "./rules";
 import { FOR_ATTRIBUTE, HOST_ATTRIBUTE, PAGE_ATTRIBUTE } from "./variants";
 
 export const MAX_QUANTITY = 10;
@@ -123,8 +123,11 @@ export function priceText(cents: number): string {
   return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
 }
 
-/** "$19.99 · free shipping", next to the Buy now buttons on "/". */
+/** "$14.99 · free shipping", next to the Buy now buttons on "/". */
 export const PRICE_LINE = `${priceText(UNIT_PRICE_CENTS.alone)} · free shipping`;
+
+/** The same spot while the Depop listing is up: the lowest price first. */
+export const DEPOP_PRICE_LINE = `from ${priceText(DEPOP_PRICE_CENTS)}`;
 
 /** The buy page, carrying the host link along: "/buy" or "/buy?host=LINCOLN-7KX". */
 export function buyHref(hostCode: string | null): string {

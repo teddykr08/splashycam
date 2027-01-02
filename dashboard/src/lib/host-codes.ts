@@ -5,7 +5,7 @@
  * does nothing (codes are made by hand in Shopify; the code text is all we
  * need). A code that's already in Shopify is adopted.
  */
-import { hostCodesLive } from "./flags";
+import { hostCodesLive, repDiscountsLive } from "./flags";
 import { createHostDiscount, findDiscountIdByCode, readAdminConfig } from "./shopify-admin";
 import type { Db } from "./supabase/admin";
 
@@ -20,7 +20,7 @@ export function shopifyCodesConfigured(env: Record<string, string | undefined> =
  * block saving. Returns an error message, or null.
  */
 export async function syncRepCode(db: Db, hostId: string): Promise<string | null> {
-  if (!hostCodesLive() || !shopifyCodesConfigured()) return null;
+  if (!hostCodesLive() || !repDiscountsLive() || !shopifyCodesConfigured()) return null;
   const made = await syncShopifyDiscount(db, hostId).catch((e: unknown) => ({
     ok: false as const,
     message: e instanceof Error ? e.message : "failed",

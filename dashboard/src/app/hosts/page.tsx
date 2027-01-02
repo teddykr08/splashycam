@@ -15,8 +15,8 @@ export const metadata: Metadata = {
 
 const STEPS = [
   { title: "pick your code", text: "takes ten seconds." },
-  { title: "share your code and link", text: "your people get 12.5% off." },
-  { title: "earn 12.5%", text: "on every one they buy." },
+  { title: "share your code and link", text: "your people can buy right from it." },
+  { title: "earn $2", text: "on every one they buy." },
 ];
 
 const FAQ: { q: string; a: string }[] = [
@@ -26,11 +26,8 @@ const FAQ: { q: string; a: string }[] = [
     q: "what do i actually do?",
     a: "share your link with your players however you want (story, post, group chat). how much you share is up to you.",
   },
-  { q: "how do i get paid?", a: "you get 12.5% of every one sold through your code or link. each one counts once we know they got it. your page shows what you've earned, and we send it on venmo every week. you have to be 18 to get paid, so if you're not, team up with a friend who is." },
-  {
-    q: "what's a school box?",
-    a: "your players pay $14.99 instead of $19.99 and you earn $5 each instead of $2.50. once 3 people are in, we ship them all to you in one box, free, and you hand them out. you mark each person on your page when you give it to them, and that's your $5. make your code first, then DM us and we'll turn it on.",
-  },
+  { q: "how do i get paid?", a: "you get $2 for every one sold through your link or with your code. each one counts once we know they got it. your page shows what you've earned, and we send it on venmo every week. you have to be 18 to get paid, so if you're not, team up with a friend who is." },
+  { q: "what if they buy on depop?", a: "it still counts. they send us your code in a depop message, and your link copies it for them." },
   { q: "is it out yet?", a: "yes, your people can order now." },
   { q: "our game already started, can i still join?", a: "yes." },
 ];

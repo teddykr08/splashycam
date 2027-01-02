@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin, signIn, signOut } from "@/lib/admin-auth";
 import { syncRepCode } from "@/lib/host-codes";
+import { parseDepopSale, recordDepopSale, saveDepopLink } from "@/lib/depop";
 import { normalizeSchool, optionalInstagram } from "@/lib/launch";
 import {
   createRep,
@@ -124,6 +125,37 @@ export async function setInstagram(hostId: string, fd: FormData) {
 export async function codeIsInShopify(hostId: string) {
   await requireAdmin();
   const { error } = await createAdminClient().from("hosts").update({ shopify_discount_id: "by-hand" }).eq("id", hostId).is("shopify_discount_id", null);
+  if (error) throw error;
+  done();
+}
+
+// ---------------------------------------------------------------- depop
+
+export type DepopFormState = { ok: boolean; message: string | null };
+
+/** The listing the site's Depop button opens. Empty hides the button. */
+export async function setDepopLink(_prev: DepopFormState, fd: FormData): Promise<DepopFormState> {
+  await requireAdmin();
+  const raw = text(fd, "link");
+  if (!(await saveDepopLink(createAdminClient(), raw))) return { ok: false, message: "That isn't a Depop link. It starts with depop.com/" };
+  revalidatePath("/", "layout");
+  return { ok: true, message: raw ? "Saved. The Depop button is on." : "The Depop button is off." };
+}
+
+/** A sale that happened on Depop, typed in by hand. It joins the mail list and the rep's page. */
+export async function logDepopSale(_prev: DepopFormState, fd: FormData): Promise<DepopFormState> {
+  await requireAdmin();
+  const parsed = parseDepopSale((k) => text(fd, k));
+  if (!parsed.ok) return { ok: false, message: parsed.message };
+  await recordDepopSale(createAdminClient(), parsed.sale);
+  done();
+  return { ok: true, message: `Logged @${parsed.sale.buyer}.` };
+}
+
+/** Typed in wrong, or refunded on Depop: it stops counting for the rep. */
+export async function removeDepopSale(orderId: string) {
+  await requireAdmin();
+  const { error } = await createAdminClient().from("orders").update({ status: "cancelled" }).eq("id", orderId).like("shopify_order_id", "depop-%");
   if (error) throw error;
   done();
 }

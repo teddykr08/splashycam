@@ -6,7 +6,7 @@
  */
 import { redirect } from "next/navigation";
 import { GAME_CODE, REP_FALLBACK_CODE } from "@/lib/attribution";
-import { boxesLive, hostCodesLive } from "@/lib/flags";
+import { boxesLive, hostCodesLive, repDiscountsLive } from "@/lib/flags";
 import { checkSoldOut } from "@/lib/inventory";
 import { syncRepCode } from "@/lib/host-codes";
 import { findHostByCode } from "@/lib/host-data";
@@ -137,7 +137,7 @@ export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise
   const forName = delivery === "box" ? parseForName(fd.get("for")) : null;
   if (delivery === "box" && !forName) return { status: "error", message: "Add the name of the person it's for, so your host knows who to give it to." };
 
-  const repCode = hostCodesLive() && host?.discount_code ? (host.shopify_discount_id ? host.discount_code : REP_FALLBACK_CODE) : null;
-  const discountCode = repCode ?? (fd.get("game") === "1" ? GAME_CODE : null);
+  const repCode = hostCodesLive() && repDiscountsLive() && host?.discount_code ? (host.shopify_discount_id ? host.discount_code : REP_FALLBACK_CODE) : null;
+  const discountCode = repCode ?? (fd.get("game") === "1" && !host ? GAME_CODE : null);
   redirect(cartPermalink(config, delivery, quantity, host?.code ?? null, discountCode, forName, newBuyerKey()));
 }

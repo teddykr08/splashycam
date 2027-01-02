@@ -2002,3 +2002,12 @@ body {
   font-size: 26px;
   font-weight: 800;
 }
+
+/* the Depop option on /buy */
+.sc-depop {
+  gap: 14px;
+}
+.sc-when--or {
+  margin-block: 22px 12px;
+  font-size: 1.3rem;
+}

@@ -32,14 +32,19 @@ const BOX_QUESTIONS = [
   { q: "school box or ship to me?", a: "the box is cheaper but you wait for it to fill. ship to me costs a little more and comes straight to your house." },
 ];
 
-/** What people doubt before they buy. `how` puts the scope animation first (the home page); `order` adds shipping and help (the buy page); `box` the school box ones. */
-export function Questions({ how = false, order = false, box = false }: { how?: boolean; order?: boolean; box?: boolean }) {
+/** Only while our Depop listing is up. */
+const DEPOP_QUESTIONS = [
+  { q: "depop or here?", a: "same mount, same people. depop is cheaper because their shipping costs less. buy it here if you don't have depop." },
+];
+
+/** What people doubt before they buy. `how` puts the scope animation first (the home page); `order` adds shipping and help (the buy page); `box` the school box ones; `depop` which way to buy. */
+export function Questions({ how = false, order = false, box = false, depop = false }: { how?: boolean; order?: boolean; box?: boolean; depop?: boolean }) {
   const src = how ? howSrc() : null;
   return (
     <div className="sc-questions">
       {src && <HowItWorks src={src} />}
       <div className="sc-qa">
-        {[...(box ? BOX_QUESTIONS : []), ...(order ? ORDER_QUESTIONS : []), ...QUESTIONS].map(({ q, a }) => (
+        {[...(depop ? DEPOP_QUESTIONS : []), ...(box ? BOX_QUESTIONS : []), ...(order ? ORDER_QUESTIONS : []), ...QUESTIONS].map(({ q, a }) => (
           <details key={q} className="sc-qa__item">
             <summary>{q}</summary>
             <p>{a}</p>

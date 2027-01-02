@@ -74,6 +74,18 @@ export type Database = {
         };
         Relationships: [];
       };
+      settings: {
+        Row: { key: string; value: string; updated_at: string };
+        Insert: { key: string; value: string; updated_at?: string };
+        Update: { key?: string; value?: string; updated_at?: string };
+        Relationships: [];
+      };
+      depop_taps: {
+        Row: { id: string; host_id: string | null; created_at: string };
+        Insert: { id?: string; host_id?: string | null; created_at?: string };
+        Update: { id?: string; host_id?: string | null; created_at?: string };
+        Relationships: [];
+      };
       host_leads: {
         Row: {
           created_at: string;

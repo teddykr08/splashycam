@@ -7,7 +7,6 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import type { NextRequest } from "next/server";
-import { HOST_CODE_OFF_PERCENT } from "@/lib/attribution";
 import { boxesLive } from "@/lib/flags";
 import { findHostByToken } from "@/lib/host-data";
 import { boxReady, UNIT_PRICE_CENTS } from "@/lib/rules";
@@ -62,7 +61,7 @@ export async function GET(_req: NextRequest, { params }: RouteContext<"/h/[token
           {/* eslint-disable-next-line @next/next/no-img-element -- same */}
           <img src={`data:image/jpeg;base64,${scope}`} width={600} height={600} alt="" />
         </div>
-        <div style={{ display: "flex", fontSize: 66 }}>{box ? `${priceText(UNIT_PRICE_CENTS.box)} with my code` : `${HOST_CODE_OFF_PERCENT}% off with my code`}</div>
+        <div style={{ display: "flex", fontSize: 66 }}>{box ? `${priceText(UNIT_PRICE_CENTS.box)} with my code` : "use my code"}</div>
         <div
           style={{
             display: "flex",

@@ -4,12 +4,20 @@
  */
 
 /**
- * School boxes. On since 2026-12-28, but a box still only shows for a rep whose
- * box is turned on in /admin. HIDE_BOXES=true hides every box. (The old BOXES_LIVE
- * setting from before launch is ignored.)
+ * School boxes. Paused since 2027-01-02: the Depop price made them pointless.
+ * SHOW_BOXES=true brings them back (fix the box price in rules.ts and Shopify first).
  */
 export function boxesLive(env: Record<string, string | undefined> = process.env): boolean {
-  return env.HIDE_BOXES?.trim().toLowerCase() !== "true";
+  return env.SHOW_BOXES?.trim().toLowerCase() === "true";
+}
+
+/**
+ * Whether a rep's code takes money off at Shopify's checkout. Off since
+ * 2027-01-02: everyone pays the low price and the code only credits the rep, so
+ * no Shopify discounts are made for new reps and the site doesn't send one.
+ */
+export function repDiscountsLive(env: Record<string, string | undefined> = process.env): boolean {
+  return env.REP_DISCOUNTS?.trim().toLowerCase() === "true";
 }
 
 /**
